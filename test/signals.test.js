@@ -1,43 +1,13 @@
-import test from "node:test";
-import assert from "node:assert/strict";
-import { evaluateCandles } from "../src/market/services/signals.js";
-import { deduplicateCandles, validateCandle } from "../src/market/services/normalize.js";
-
-function candles({ count=40, rising=false, volume=100 }={}) {
-  return Array.from({length:count},(_,i)=>{
-    const close = rising ? 100 + i*0.45 : 100 + Math.sin(i)*0.08;
-    return {
-      instrument_key:"TEST:ABC", timeframe:"5m",
-      candle_open_at:new Date(Date.UTC(2026,0,1,0,i*5)).toISOString(),
-      candle_close_at:new Date(Date.UTC(2026,0,1,0,i*5+5)).toISOString(),
-      open:close-0.05, high:close+0.12, low:close-0.12, close,
-      volume: i===count-1 ? volume*3 : volume, is_closed:true
-    };
-  });
-}
-
-test("validates OHLC candle integrity",()=>{
-  const c=candles()[0];
-  assert.deepEqual(validateCandle(c),[]);
-  assert.ok(validateCandle({...c,high:1}).includes("INVALID_HIGH"));
-});
-
-test("deduplicates by instrument, timeframe and open time",()=>{
-  const rows=candles({count:2});
-  assert.equal(deduplicateCandles([...rows,rows[0]]).length,2);
-});
-
-test("rejects insufficient candle history",()=>{
-  const result=evaluateCandles({asset_class:"crypto",instrument_key:"TEST",timeframe:"5m"},candles({count:12}));
-  assert.equal(result.eligible,false);
-  assert.equal(result.reason,"NOT_ENOUGH_CANDLES");
-});
-
-test("evaluates FX without assuming centralized traded volume",()=>{
-  const instrument={asset_class:"forex",instrument_key:"FX:EURUSD",provider:"twelvedata",timeframe:"5min"};
-  const series=candles({count:40,rising:true,volume:0}).map(c=>({...c,volume:null}));
-  const result=evaluateCandles(instrument,series);
-  assert.equal(result.eligible,true);
-  assert.equal(result.result.volume_ratio,null);
-  assert.equal(result.result.is_signal,true);
-});
+import test from "node:test";import assert from "node:assert/strict";
+import {ema,rsi,aggregateCandles} from "../src/market/services/indicators.js";
+import {evaluateCandles} from "../src/market/services/signals.js";
+import {validateCandle,deduplicateCandles,inspectCandleSeries} from "../src/market/services/normalize.js";
+function candles({count=80,trend="flat",volume=100,tf="5m"}={}){const step=tf==="15min"?15:5;return Array.from({length:count},(_,i)=>{const close=trend==="up"?100+i*.3:trend==="down"?140-i*.3:100+Math.sin(i)*.05,open=close-(trend==="up"?.12:.02);return{instrument_key:"TEST:ABC",timeframe:tf,candle_open_at:new Date(Date.UTC(2026,0,1,0,i*step)).toISOString(),candle_close_at:new Date(Date.UTC(2026,0,1,0,i*step+step)-1).toISOString(),open,high:Math.max(open,close)+.15,low:Math.min(open,close)-.15,close,volume:i===count-1?volume*3:volume,is_closed:true};});}
+test("EMA warmup",()=>{const v=ema([1,2,3,4,5],3);assert.equal(v[0],null);assert.equal(v[2],2);});
+test("RSI monotonic rise",()=>assert.equal(rsi(Array.from({length:20},(_,i)=>100+i)).at(-1),100));
+test("aggregate only complete contiguous bars",()=>assert.equal(aggregateCandles(candles({count:6,trend:"up"}),5,15).length,2));
+test("validation catches OHLC and future timestamps",()=>{const c=candles()[0];assert.deepEqual(validateCandle(c,{now:Date.parse(c.candle_close_at)+1000}),[]);assert.ok(validateCandle({...c,high:1}).includes("INVALID_HIGH"));assert.ok(validateCandle({...c,candle_open_at:new Date(Date.now()+120000).toISOString()}).includes("FUTURE_CANDLE"));});
+test("dedupe prefers closed version",()=>{const c=candles()[0],v=deduplicateCandles([c,{...c,is_closed:false}]);assert.equal(v.length,1);assert.equal(v[0].is_closed,true);});
+test("series inspection detects gaps",()=>{const c=candles({count:3}),v=[c[0],{...c[2],candle_open_at:new Date(Date.parse(c[2].candle_open_at)+300000).toISOString()}];assert.equal(inspectCandleSeries(v,"5m").gapCount,1);});
+test("crypto impulse breakout creates confirmed signal",()=>{const c=candles({trend:"up"}),r=evaluateCandles({instrument_key:"TEST:ABC",asset_class:"crypto",provider:"toobit",timeframe:"5m"},c,{now:Date.parse(c.at(-1).candle_close_at)+1000});assert.equal(r.eligible,true);assert.equal(r.result.signal_stage,"CONFIRMED");assert.equal(r.result.is_signal,true);});
+test("FX volume may be null",()=>{const c=candles({trend:"up",tf:"15min"}).map(x=>({...x,volume:null})),r=evaluateCandles({instrument_key:"FX:EURUSD",asset_class:"forex",provider:"twelvedata",timeframe:"15min"},c,{now:Date.parse(c.at(-1).candle_close_at)+1000});assert.equal(r.eligible,true);assert.equal(r.result.volume_ratio,null);});
