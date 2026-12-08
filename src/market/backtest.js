@@ -1,7 +1,8 @@
 import "dotenv/config";
 import { supabase } from "../supabase.js";
-import { loadInstruments } from "./config.js";
+import { loadEnabledMarketInstruments } from "./universe.js";
 import { evaluateCandles } from "./services/signals.js";
+import { buildHigherTimeframeSeries, higherTimeframesAt } from "./services/multi-timeframe.js";
 
 const PAGE = 1000;
 const HORIZONS = [60, 240, 1440];
@@ -217,11 +218,12 @@ async function analyzeInstrument(instrument) {
     instrument.timeframe,
   );
 
+  const higherSeries = buildHigherTimeframeSeries(instrument, candles);
   const outcomes = [];
 
   for (let i = 30; i < candles.length - 1; i++) {
     const history = candles.slice(0, i + 1);
-    const result = evaluateCandles(instrument, history);
+    const result = evaluateCandles(instrument, history, { higherTimeframes: higherTimeframesAt(higherSeries, candles[i].candle_close_at) });
 
     if (!result.eligible || !result.result.is_signal) continue;
 
@@ -293,9 +295,7 @@ async function analyzeInstrument(instrument) {
 }
 
 async function main() {
-  const instruments = (await loadInstruments()).filter(
-    (instrument) => instrument.enabled,
-  );
+  const instruments = await loadEnabledMarketInstruments();
 
   if (!instruments.length) {
     console.log("No enabled instruments found.");
