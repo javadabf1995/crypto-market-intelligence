@@ -16,7 +16,17 @@ async function retry(label,fn){for(let i=1;i<=RETRIES;i++){try{return await fn()
 const instrumentRow=x=>({instrument_key:x.instrument_key,asset_class:x.asset_class,symbol:x.symbol,base_asset:x.base_asset??null,quote_asset:x.quote_asset??null,provider:x.provider,market_type:x.market_type??null,timeframe:x.timeframe,quote_currency:x.quote_currency??null,enabled:x.enabled,metadata:{...(x.metadata??{}),notes:x.notes??x.metadata?.notes??null}});
 async function persistPending(keys){await mkdir(dirname(PENDING),{recursive:true});await writeFile(PENDING,JSON.stringify([...keys],null,2),"utf8");}
 async function loadPending(){try{const x=JSON.parse(await readFile(PENDING,"utf8"));if(!Array.isArray(x))throw new Error("Pending file must contain an array.");return new Set(x);}catch(e){if(e.code==="ENOENT")throw new Error("Pending file not found. Run a normal collection first.");throw e;}}
-async function register(items){const rows=items.map(instrumentRow);for(let i=0;i<rows.length;i+=250)await retry("Instrument registration",async()=>{const{error}=await supabase.from("market_instruments").upsert(rows.slice(i,i+250),{onConflict:"instrument_key"});if(error)throw new Error(error.message);});}
+async function register(items){
+ const rows=items.map(instrumentRow);
+ console.log("INSTRUMENT REGISTRATION START",rows.length,"rows; batch size 250");
+ for(let i=0;i<rows.length;i+=250){
+  const batch=rows.slice(i,i+250),batchNo=Math.floor(i/250)+1;
+  console.log("INSTRUMENT REGISTRATION BATCH",batchNo,"of",Math.ceil(rows.length/250),"started");
+  await retry("Instrument registration batch "+batchNo,async()=>{const{error}=await supabase.from("market_instruments").upsert(batch,{onConflict:"instrument_key"});if(error)throw new Error(error.message);});
+  console.log("INSTRUMENT REGISTRATION BATCH",batchNo,"completed");
+ }
+ console.log("INSTRUMENT REGISTRATION COMPLETED");
+}
 async function latestClosed(instrument){const{data,error}=await supabase.from("market_candles").select("candle_open_at").eq("instrument_key",instrument.instrument_key).eq("timeframe",instrument.timeframe).eq("is_closed",true).order("candle_open_at",{ascending:false}).limit(1).maybeSingle();if(error)throw new Error(`Latest candle query failed: ${error.message}`);return data?.candle_open_at??null;}
 async function saveCandles(rows,key){let saved=0;for(let i=0;i<rows.length;i+=BATCH){const batch=rows.slice(i,i+BATCH);await retry(`${key} candle batch`,async()=>{const{error}=await supabase.from("market_candles").upsert(batch,{onConflict:"instrument_key,timeframe,candle_open_at"});if(error)throw new Error(error.message);});saved+=batch.length;}return saved;}
 async function processInstrument(item,runId){const start=Date.now();let fetchedCount=0,validCount=0,savedCount=0;try{
