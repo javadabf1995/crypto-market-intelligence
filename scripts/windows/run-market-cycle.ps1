@@ -13,7 +13,7 @@ $LogFile = Join-Path $LogDir ("market-cycle-" + (Get-Date -Format "yyyy-MM-dd") 
 $QualityMarker = Join-Path $LogDir "market-quality-last-run.txt"
 
 function Write-CycleLog {
-  param([Parameter(Mandatory=$true)][string]$Message)
+  param([Parameter(Mandatory=$true)][AllowEmptyString()][string]$Message)
   Write-Host $Message
   Add-Content -Path $LogFile -Value $Message
 }
@@ -25,8 +25,7 @@ function Invoke-MarketStep {
   Write-CycleLog ("===== " + $Name + " | " + (Get-Date -Format o) + " =====")
   Write-CycleLog ("Running: npm run $Command")
 
-  # Capture the complete native output before checking the exit code. This avoids
-  # losing the actual Node/npm error behind a PowerShell Tee-Object pipeline.
+  # Capture native output and its exit code so the full failure is preserved in the log.
   $stepOutput = @(& npm.cmd run $Command 2>&1)
   $stepExitCode = $LASTEXITCODE
 
