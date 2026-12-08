@@ -208,6 +208,7 @@ async function analyzeInstrument(instrument) {
   console.log(`Warm-up: ${WARMUP_DAYS} days`);
   console.log(`Test window: ${TEST_DAYS} days`);
   console.log(`Test folds: ${folds.length}`);
+  const higherSeries = buildHigherTimeframeSeries(instrument, candles);
 
   // Each signal is evaluated using candles available
   // only up to the signal candle.
