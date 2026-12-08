@@ -7,7 +7,7 @@ import {supabase} from "../supabase.js";
 import {loadEnabledMarketInstruments} from "./universe.js";
 import {fetchInstrumentCandles} from "./providers/index.js";
 import {deduplicateCandles,validateCandle,timeframeMinutes} from "./services/normalize.js";
-const LOOKBACK=Number(process.env.MARKET_CANDLE_LOOKBACK||500),INCREMENTAL_LIMIT=Number(process.env.MARKET_INCREMENTAL_LIMIT||20);
+const LOOKBACK=Number(process.env.MARKET_CANDLE_LOOKBACK||500),INCREMENTAL_LIMIT=Number(process.env.MARKET_INCREMENTAL_LIMIT||100);
 const DELAY=Number(process.env.MARKET_REQUEST_DELAY_MS||300),CONCURRENCY=Math.max(1,Math.min(Number(process.env.MARKET_CONCURRENCY||4),5));
 const RETRIES=4,BATCH=500,REPORT_BATCH=250,PENDING=fileURLToPath(new URL("../../data/market-collect-pending.json",import.meta.url));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
