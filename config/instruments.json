@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "instruments": [
+    {
+      "instrument_key": "BINANCE:BTCUSDT",
+      "asset_class": "crypto",
+      "symbol": "BTCUSDT",
+      "base_asset": "BTC",
+      "quote_asset": "USDT",
+      "provider": "binance",
+      "market_type": "spot",
+      "timeframe": "5m",
+      "enabled": true,
+      "quote_currency": "USD",
+      "notes": "Public Binance Spot candles; BTC/USDT used as a USD proxy for research."
+    },
+    {
+      "instrument_key": "BINANCE:ETHUSDT",
+      "asset_class": "crypto",
+      "symbol": "ETHUSDT",
+      "base_asset": "ETH",
+      "quote_asset": "USDT",
+      "provider": "binance",
+      "market_type": "spot",
+      "timeframe": "5m",
+      "enabled": true,
+      "quote_currency": "USD",
+      "notes": "Public Binance Spot candles; ETH/USDT used as a USD proxy for research."
+    },
+    {
+      "instrument_key": "TwelveData:EUR/USD",
+      "asset_class": "forex",
+      "symbol": "EUR/USD",
+      "base_asset": "EUR",
+      "quote_asset": "USD",
+      "provider": "twelvedata",
+      "market_type": "spot_fx",
+      "timeframe": "5min",
+      "enabled": false,
+      "quote_currency": "USD",
+      "notes": "Enable after configuring TWELVEDATA_API_KEY; FX volume may be unavailable."
+    },
+    {
+      "instrument_key": "TwelveData:GBP/USD",
+      "asset_class": "forex",
+      "symbol": "GBP/USD",
+      "base_asset": "GBP",
+      "quote_asset": "USD",
+      "provider": "twelvedata",
+      "market_type": "spot_fx",
+      "timeframe": "5min",
+      "enabled": false,
+      "quote_currency": "USD",
+      "notes": "Enable after configuring TWELVEDATA_API_KEY; FX volume may be unavailable."
+    },
+    {
+      "instrument_key": "TwelveData:AAPL",
+      "asset_class": "equity",
+      "symbol": "AAPL",
+      "base_asset": "AAPL",
+      "quote_asset": "USD",
+      "provider": "twelvedata",
+      "market_type": "stock",
+      "timeframe": "5min",
+      "enabled": false,
+      "quote_currency": "USD",
+      "notes": "Enable after configuring TWELVEDATA_API_KEY; check exchange entitlement and rate limits."
+    },
+    {
+      "instrument_key": "TwelveData:SPY",
+      "asset_class": "equity",
+      "symbol": "SPY",
+      "base_asset": "SPY",
+      "quote_asset": "USD",
+      "provider": "twelvedata",
+      "market_type": "etf",
+      "timeframe": "5min",
+      "enabled": false,
+      "quote_currency": "USD",
+      "notes": "Enable after configuring TWELVEDATA_API_KEY; ETF is included as a market benchmark."
+    }
+  ]
+}

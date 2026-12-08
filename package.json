@@ -1,0 +1,32 @@
+{
+  "name": "crypto-market-intelligence",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Multi-asset market data collection, signal research and paper evaluation platform",
+  "scripts": {
+    "collect:tokens": "node src/collector.js",
+    "collect:pairs": "node src/pairs-collector.js",
+    "collect:snapshots": "node src/snapshots-collector.js",
+    "collect:all": "node src/run-all.js",
+    "signal:scan": "node src/signal-engine.js",
+    "signal:monitor": "node src/signal-monitor.js",
+    "market:universe:sync": "node --env-file=.env --use-env-proxy src/market/universe.js",
+    "market:collect": "node --env-file=.env --use-env-proxy src/market/collect.js",
+    "market:scan": "node src/market/scan.js",
+    "market:backtest": "node src/market/backtest.js",
+    "market:backfill": "node --env-file=.env --use-env-proxy src/market/backfill.js",
+    "market:health": "node src/market/health.js",
+    "market:walk-forward": "node --env-file=.env --use-env-proxy src/market/walk-forward.js",
+    "test": "node --test",
+    "signal:monitor:once": "node src/signal-monitor.js --once"
+  },
+  "dependencies": {
+    "@solana/web3.js": "^3.1.1",
+    "@supabase/supabase-js": "^2.118.0",
+    "dotenv": "^18.0.9"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
