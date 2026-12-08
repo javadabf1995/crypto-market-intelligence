@@ -1,0 +1,2 @@
+-- Calendar-aware quality classification for FX and equity sessions.
+-- Forex weekends and equity holidays must not be reported as missing crypto-style bars.
