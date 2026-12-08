@@ -14,6 +14,7 @@
 2. Migration با نام 202612080001_market_intelligence_foundation را روی Supabase اجرا کنید.
 3. در GitHub repository secrets، مقدارهای SUPABASE_URL و SUPABASE_SECRET_KEY را ثبت کنید.
 4. برای FX و سهام، TWELVEDATA_API_KEY را در Secrets و ENABLE_TWELVEDATA_MARKETS=true را در Repository Variables ثبت کنید. دسترسی نمادها و کندل ۱۵ دقیقه باید در پلن ارائه‌دهنده باشد.
+5. برای تکمیل تاریخچه اولیه، در GitHub به Actions → Market Intelligence → Run workflow بروید و مقدار backfill_days را یک‌بار روی 30 بگذارید. این کار فقط برای backfill اولیه است؛ اجرای زمان‌بندی‌شده بعدی incremental خواهد بود.
 5. در Supabase SQL Editor برای نقش Grafana گذرواژه تعیین کنید:
    `ALTER ROLE grafana_reader WITH PASSWORD 'A_LONG_UNIQUE_PASSWORD';`
 6. در Grafana یک PostgreSQL datasource با SSL فعال بسازید:
