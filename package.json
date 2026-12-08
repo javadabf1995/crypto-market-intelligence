@@ -21,7 +21,8 @@
     "market:quality": "node src/market/quality-audit.js",
     "market:outcomes": "node src/market/outcomes.js",
     "test": "node --test",
-    "signal:monitor:once": "node src/signal-monitor.js --once"
+    "signal:monitor:once": "node src/signal-monitor.js --once",
+    "market:cycle": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/run-market-cycle.ps1"
   },
   "dependencies": {
     "@solana/web3.js": "^3.1.1",
