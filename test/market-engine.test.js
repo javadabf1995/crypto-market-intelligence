@@ -1,0 +1,14 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {ema,rsi,aggregateCandles} from "../src/market/services/indicators.js";
+import {evaluateCandles} from "../src/market/services/signals.js";
+import {validateCandle,deduplicateCandles,inspectCandleSeries} from "../src/market/services/normalize.js";
+function candles({count=80,trend="flat",volume=100,tf="5m"}={}){const step=tf==="15min"?15:5;return Array.from({length:count},(_,i)=>{const close=trend==="up"?100+i*.3:trend==="down"?140-i*.3:100+Math.sin(i)*.05,open=close-(trend==="up"?.12:.02);return{instrument_key:"TEST:ABC",timeframe:tf,candle_open_at:new Date(Date.UTC(2026,0,1,0,i*step)).toISOString(),candle_close_at:new Date(Date.UTC(2026,0,1,0,i*step+step)-1).toISOString(),open,high:Math.max(open,close)+.15,low:Math.min(open,close)-.15,close,volume:i===count-1?volume*3:volume,is_closed:true};});}
+test("EMA warmup and terminal smoothing",()=>{const v=ema([1,2,3,4,5],3);assert.equal(v[0],null);assert.equal(v[2],2);assert.ok(v[4]>v[3]);});
+test("RSI reaches 100 on a monotonic rise",()=>assert.equal(rsi(Array.from({length:20},(_,i)=>100+i)).at(-1),100));
+test("higher timeframe aggregation requires complete contiguous bars",()=>{assert.equal(aggregateCandles(candles({count:6,trend:"up"}),5,15).length,2);});
+test("OHLC and future candle validation",()=>{const c=candles()[0];assert.deepEqual(validateCandle(c,{now:Date.parse(c.candle_close_at)+1000}),[]);assert.ok(validateCandle({...c,high:1}).includes("INVALID_HIGH"));assert.ok(validateCandle({...c,candle_open_at:new Date(Date.now()+120000).toISOString()}).includes("FUTURE_CANDLE"));});
+test("dedupe prefers a closed bar over an open update",()=>{const c=candles()[0],v=deduplicateCandles([c,{...c,is_closed:false}]);assert.equal(v.length,1);assert.equal(v[0].is_closed,true);});
+test("quality inspection identifies gaps",()=>{const c=candles({count:3}),v=[c[0],{...c[2],candle_open_at:new Date(Date.parse(c[2].candle_open_at)+300000).toISOString()}];assert.equal(inspectCandleSeries(v,"5m").gapCount,1);});
+test("crypto impulse breakout creates a confirmed signal",()=>{const c=candles({trend:"up"}),r=evaluateCandles({instrument_key:"TEST:ABC",asset_class:"crypto",provider:"toobit",timeframe:"5m"},c,{now:Date.parse(c.at(-1).candle_close_at)+1000});assert.equal(r.eligible,true);assert.equal(r.result.signal_stage,"CONFIRMED");assert.equal(r.result.is_signal,true);assert.ok(r.result.atr_pct>0);});
+test("FX evaluation supports null centralized volume",()=>{const c=candles({trend:"up",tf:"15min"}).map(x=>({...x,volume:null})),r=evaluateCandles({instrument_key:"FX:EURUSD",asset_class:"forex",provider:"twelvedata",timeframe:"15min"},c,{now:Date.parse(c.at(-1).candle_close_at)+1000});assert.equal(r.eligible,true);assert.equal(r.result.volume_ratio,null);});
