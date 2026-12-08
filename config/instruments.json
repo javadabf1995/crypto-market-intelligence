@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "instruments": [
     {
       "instrument_key": "BINANCE:BTCUSDT",
@@ -12,7 +12,7 @@
       "timeframe": "5m",
       "enabled": true,
       "quote_currency": "USD",
-      "notes": "Public Binance Spot candles; BTC/USDT used as a USD proxy for research."
+      "notes": "Public Binance Spot candles; BTC/USDT is a USD proxy."
     },
     {
       "instrument_key": "BINANCE:ETHUSDT",
@@ -25,7 +25,7 @@
       "timeframe": "5m",
       "enabled": true,
       "quote_currency": "USD",
-      "notes": "Public Binance Spot candles; ETH/USDT used as a USD proxy for research."
+      "notes": "Public Binance Spot candles; ETH/USDT is a USD proxy."
     },
     {
       "instrument_key": "TwelveData:EUR/USD",
@@ -35,10 +35,10 @@
       "quote_asset": "USD",
       "provider": "twelvedata",
       "market_type": "spot_fx",
-      "timeframe": "5min",
+      "timeframe": "15min",
       "enabled": false,
       "quote_currency": "USD",
-      "notes": "Enable after configuring TWELVEDATA_API_KEY; FX volume may be unavailable."
+      "notes": "Major FX pair. Requires Twelve Data API key and enable flag."
     },
     {
       "instrument_key": "TwelveData:GBP/USD",
@@ -48,10 +48,10 @@
       "quote_asset": "USD",
       "provider": "twelvedata",
       "market_type": "spot_fx",
-      "timeframe": "5min",
+      "timeframe": "15min",
       "enabled": false,
       "quote_currency": "USD",
-      "notes": "Enable after configuring TWELVEDATA_API_KEY; FX volume may be unavailable."
+      "notes": "Major FX pair. Requires Twelve Data API key and enable flag."
     },
     {
       "instrument_key": "TwelveData:AAPL",
@@ -61,10 +61,36 @@
       "quote_asset": "USD",
       "provider": "twelvedata",
       "market_type": "stock",
-      "timeframe": "5min",
+      "timeframe": "15min",
       "enabled": false,
       "quote_currency": "USD",
-      "notes": "Enable after configuring TWELVEDATA_API_KEY; check exchange entitlement and rate limits."
+      "notes": "US equity/ETF pilot. Market data entitlement depends on provider plan."
+    },
+    {
+      "instrument_key": "TwelveData:MSFT",
+      "asset_class": "equity",
+      "symbol": "MSFT",
+      "base_asset": "MSFT",
+      "quote_asset": "USD",
+      "provider": "twelvedata",
+      "market_type": "stock",
+      "timeframe": "15min",
+      "enabled": false,
+      "quote_currency": "USD",
+      "notes": "US equity/ETF pilot. Market data entitlement depends on provider plan."
+    },
+    {
+      "instrument_key": "TwelveData:NVDA",
+      "asset_class": "equity",
+      "symbol": "NVDA",
+      "base_asset": "NVDA",
+      "quote_asset": "USD",
+      "provider": "twelvedata",
+      "market_type": "stock",
+      "timeframe": "15min",
+      "enabled": false,
+      "quote_currency": "USD",
+      "notes": "US equity/ETF pilot. Market data entitlement depends on provider plan."
     },
     {
       "instrument_key": "TwelveData:SPY",
@@ -74,10 +100,23 @@
       "quote_asset": "USD",
       "provider": "twelvedata",
       "market_type": "etf",
-      "timeframe": "5min",
+      "timeframe": "15min",
       "enabled": false,
       "quote_currency": "USD",
-      "notes": "Enable after configuring TWELVEDATA_API_KEY; ETF is included as a market benchmark."
+      "notes": "US equity/ETF pilot. Market data entitlement depends on provider plan."
+    },
+    {
+      "instrument_key": "TwelveData:QQQ",
+      "asset_class": "equity",
+      "symbol": "QQQ",
+      "base_asset": "QQQ",
+      "quote_asset": "USD",
+      "provider": "twelvedata",
+      "market_type": "etf",
+      "timeframe": "15min",
+      "enabled": false,
+      "quote_currency": "USD",
+      "notes": "US equity/ETF pilot. Market data entitlement depends on provider plan."
     }
   ]
 }
