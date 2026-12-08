@@ -12,14 +12,34 @@ New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $LogFile = Join-Path $LogDir ("market-cycle-" + (Get-Date -Format "yyyy-MM-dd") + ".log")
 $QualityMarker = Join-Path $LogDir "market-quality-last-run.txt"
 
+function Write-CycleLog {
+  param([Parameter(Mandatory=$true)][string]$Message)
+  Write-Host $Message
+  Add-Content -Path $LogFile -Value $Message
+}
+
 function Invoke-MarketStep {
   param([Parameter(Mandatory=$true)][string]$Name,[Parameter(Mandatory=$true)][string]$Command)
-  Write-Host ""
-  Write-Host ("===== " + $Name + " | " + (Get-Date -Format "yyyy-MM-dd HH:mm:ss") + " =====")
-  "===== $Name | $(Get-Date -Format o) =====" | Add-Content -Path $LogFile
-  & npm.cmd run $Command 2>&1 | Tee-Object -FilePath $LogFile -Append
-  if ($LASTEXITCODE -ne 0) {
-    throw "$Name failed with exit code $LASTEXITCODE. See $LogFile"
+
+  Write-CycleLog ""
+  Write-CycleLog ("===== " + $Name + " | " + (Get-Date -Format o) + " =====")
+  Write-CycleLog ("Running: npm run $Command")
+
+  # Capture the complete native output before checking the exit code. This avoids
+  # losing the actual Node/npm error behind a PowerShell Tee-Object pipeline.
+  $stepOutput = @(& npm.cmd run $Command 2>&1)
+  $stepExitCode = $LASTEXITCODE
+
+  foreach ($line in $stepOutput) {
+    $lineText = $line.ToString()
+    Write-Host $lineText
+    Add-Content -Path $LogFile -Value $lineText
+  }
+
+  Write-CycleLog ("===== $Name finished with exit code $stepExitCode | " + (Get-Date -Format o) + " =====")
+
+  if ($stepExitCode -ne 0) {
+    throw "$Name failed with exit code $stepExitCode. Full command output is recorded in $LogFile"
   }
 }
 
@@ -33,11 +53,15 @@ try {
     throw "Node.js 24 or newer is required. Detected $nodeVersion."
   }
 
-  # A scheduled cycle must collect the full enabled universe, not only a stale retry queue.
+  # Conservative settings: the full-universe manual run succeeded at these values.
   $env:MARKET_RETRY_FAILED_ONLY = "false"
   $env:MARKET_INSTRUMENT_KEYS = ""
+  $env:MARKET_CONCURRENCY = "1"
+  $env:MARKET_REQUEST_DELAY_MS = "1500"
 
-  Write-Host "Market cycle started. Secrets are not printed."
+  Write-CycleLog ("Market cycle started at " + (Get-Date -Format o) + ". Secrets are not printed.")
+  Write-CycleLog "Collection settings: concurrency=1, request delay=1500ms, retry-only=false"
+
   Invoke-MarketStep -Name "Incremental market collection" -Command "market:collect"
   Invoke-MarketStep -Name "Signal scan" -Command "market:scan"
   Invoke-MarketStep -Name "Paper outcome evaluation" -Command "market:outcomes"
@@ -49,13 +73,12 @@ try {
     Set-Content -Path $QualityMarker -Value $today -NoNewline
   }
 
-  Write-Host ""
-  Write-Host "MARKET CYCLE COMPLETED"
-  Write-Host "Log: $LogFile"
+  Write-CycleLog ""
+  Write-CycleLog "MARKET CYCLE COMPLETED"
+  Write-CycleLog ("Log: " + $LogFile)
 }
 catch {
   $message = "MARKET CYCLE FAILED: $($_.Exception.Message)"
-  Write-Error $message
-  $message | Add-Content -Path $LogFile
+  Write-CycleLog $message
   exit 1
 }
