@@ -1,101 +1,21 @@
 import "dotenv/config";
-import { randomUUID } from "node:crypto";
-import { supabase } from "../supabase.js";
-import { loadEnabledMarketInstruments } from "./universe.js";
-import { evaluateCandles } from "./services/signals.js";
+import {randomUUID} from "node:crypto";
+import {supabase} from "../supabase.js";
+import {loadEnabledMarketInstruments} from "./universe.js";
+import {evaluateCandles} from "./services/signals.js";
+import {buildHigherTimeframeSeries,higherTimeframesAt} from "./services/multi-timeframe.js";
+const HISTORY=Number(process.env.MARKET_SCAN_HISTORY||2000),PAGE=500;
+async function fetchCandles(instrument){const rows=[];let offset=0;while(rows.length<HISTORY){const take=Math.min(PAGE,HISTORY-rows.length);const{data,error}=await supabase.from("market_candles").select("instrument_key,timeframe,candle_open_at,candle_close_at,open,high,low,close,volume,is_closed").eq("instrument_key",instrument.instrument_key).eq("timeframe",instrument.timeframe).eq("is_closed",true).order("candle_open_at",{ascending:false}).range(offset,offset+take-1);if(error)throw new Error(error.message);rows.push(...(data||[]));if(!data||data.length<take)break;offset+=take;}return rows.sort((a,b)=>Date.parse(a.candle_open_at)-Date.parse(b.candle_open_at));}
 
-const PAGE = 500;
-const LIMIT = 300;
-
-async function fetchCandles(instrumentKey, timeframe) {
-  const all = [];
-  let from = 0;
-
-  while (all.length < LIMIT) {
-    const take = Math.min(PAGE, LIMIT - all.length);
-
-    const { data, error } = await supabase
-      .from("market_candles")
-      .select(
-        "instrument_key,timeframe,candle_open_at,candle_close_at,open,high,low,close,volume,is_closed",
-      )
-      .eq("instrument_key", instrumentKey)
-      .eq("timeframe", timeframe)
-      .eq("is_closed", true)
-      .order("candle_open_at", { ascending: false })
-      .range(from, from + take - 1);
-
-    if (error) {
-      throw new Error(`Candle query failed: ${error.message}`);
-    }
-
-    all.push(...(data || []));
-
-    if (!data || data.length < take) break;
-    from += take;
-  }
-
-  return all.sort(
-    (a, b) => Date.parse(a.candle_open_at) - Date.parse(b.candle_open_at),
-  );
+async function main(){
+ const allowed=new Set((process.env.MARKET_ASSET_CLASSES||"").split(",").map(x=>x.trim()).filter(Boolean));
+ const all=await loadEnabledMarketInstruments(),instruments=allowed.size?all.filter(x=>allowed.has(x.asset_class)):all,scanId=randomUUID(),started=new Date().toISOString();
+ const{error:insertError}=await supabase.from("market_scan_runs").insert({scan_id:scanId,started_at:started,status:"running",instruments_seen:instruments.length});if(insertError)throw new Error(insertError.message);
+ let evaluated=0,signals=0,errors=0;const messages=[];
+ console.log("MULTI-ASSET SCAN",scanId,"instruments",instruments.length);
+ for(const instrument of instruments){try{const candles=await fetchCandles(instrument),higherSeries=buildHigherTimeframeSeries(instrument,candles),result=evaluateCandles(instrument,candles,{higherTimeframes:higherTimeframesAt(higherSeries,candles.at(-1)?.candle_close_at)});if(!result.eligible){console.log("SKIP",instrument.instrument_key,result.reason);continue;}const r=result.result,{error}=await supabase.from("market_signal_evaluations").upsert({scan_id:scanId,evaluated_at:new Date().toISOString(),...r},{onConflict:"instrument_key,timeframe,candle_open_at"});if(error)throw new Error(error.message);evaluated++;if(r.is_signal)signals++;console.log(r.is_signal?"SIGNAL":r.signal_stage,instrument.instrument_key,"score",r.score,"stage",r.signal_stage,"mtf",r.mtf_alignment);}catch(e){errors++;messages.push(`${instrument.instrument_key}: ${e.message}`);console.error("ERROR",instrument.instrument_key,e.message);}}
+ const{error:updateError}=await supabase.from("market_scan_runs").update({completed_at:new Date().toISOString(),status:errors===instruments.length?"failed":"success",instruments_evaluated:evaluated,signals_found:signals,errors_count:errors,error_message:messages.slice(0,20).join(" | ").slice(0,4000)||null,metadata:{history_limit:HISTORY}}).eq("scan_id",scanId);if(updateError)throw new Error(updateError.message);
+ const{data:outcomes,error:outcomeError}=await supabase.rpc("update_market_signal_outcomes");if(outcomeError)console.warn("Outcome update deferred:",outcomeError.message);
+ console.log("DONE",scanId,"evaluated",evaluated,"signals",signals,"errors",errors,"outcomes",Array.isArray(outcomes)?outcomes[0]:outcomes);
 }
-
-async function main() {
-  const runId = randomUUID();
-  const instruments = await loadEnabledMarketInstruments();
-  const evaluations = [];
-  const runAt = new Date().toISOString();
-
-  for (const instrument of instruments) {
-    const candles = await fetchCandles(
-      instrument.instrument_key,
-      instrument.timeframe,
-    );
-
-    const evaluated = evaluateCandles(instrument, candles);
-
-    if (!evaluated.eligible) {
-      console.log(`${instrument.instrument_key}: REJECTED ${evaluated.reason}`);
-      continue;
-    }
-
-    const r = evaluated.result;
-
-    evaluations.push({
-      scan_id: runId,
-      evaluated_at: runAt,
-      ...r,
-    });
-
-    console.log(
-      `${r.is_signal ? "SIGNAL" : "WATCH"} ${r.instrument_key} ` +
-        `score=${r.score} ` +
-        `momentum=${r.momentum_pct.toFixed(3)}% ` +
-        `volume=${r.volume_ratio ?? "n/a"} ` +
-        `reasons=${r.reasons.map((x) => x.reason).join(",")}`,
-    );
-  }
-
-  if (evaluations.length) {
-    const { error } = await supabase
-      .from("market_signal_evaluations")
-      .upsert(evaluations, {
-        onConflict: "instrument_key,timeframe,candle_open_at",
-        ignoreDuplicates: true,
-      });
-
-    if (error) {
-      throw new Error(`Could not save evaluations: ${error.message}`);
-    }
-  }
-
-  console.log(
-    `\nScan ${runId}: ${evaluations.length} instruments evaluated, ` +
-      `${evaluations.filter((x) => x.is_signal).length} signals.`,
-  );
-}
-
-main().catch((error) => {
-  console.error("Market scan failed:", error.message);
-  process.exitCode = 1;
-});
+main().catch(e=>{console.error("Market scan failed:",e.message);process.exitCode=1;});

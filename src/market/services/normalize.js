@@ -1,18 +1,12 @@
-export function validateCandle(c) {
-  const errors = [];
-  const time = Date.parse(c.candle_open_at);
-  if (!Number.isFinite(time)) errors.push("INVALID_TIME");
-  for (const field of ["open", "high", "low", "close"]) {
-    if (!Number.isFinite(c[field]) || c[field] <= 0) errors.push(`INVALID_${field.toUpperCase()}`);
-  }
-  if (c.high < Math.max(c.open, c.close, c.low)) errors.push("INVALID_HIGH");
-  if (c.low > Math.min(c.open, c.close, c.high)) errors.push("INVALID_LOW");
-  if (c.volume !== null && (!Number.isFinite(c.volume) || c.volume < 0)) errors.push("INVALID_VOLUME");
-  return errors;
+const TF={"1m":1,"3m":3,"5m":5,"15m":15,"30m":30,"45m":45,"1h":60,"2h":120,"4h":240,"6h":360,"8h":480,"12h":720,"1d":1440,"1w":10080,"1min":1,"5min":5,"15min":15,"30min":30};
+export const timeframeMinutes=(v)=>TF[v]??null;
+export function validateCandle(c,{now=Date.now(),requireVolume=false}={}){
+ const e=[],t=Date.parse(c.candle_open_at),ct=c.candle_close_at==null?null:Date.parse(c.candle_close_at);
+ if(!Number.isFinite(t))e.push("INVALID_OPEN_TIME");if(ct!=null&&(!Number.isFinite(ct)||ct<=t))e.push("INVALID_CLOSE_TIME");
+ for(const f of ["open","high","low","close"])if(!Number.isFinite(c[f])||c[f]<=0)e.push("INVALID_"+f.toUpperCase());
+ if([c.open,c.high,c.low,c.close].every(Number.isFinite)){if(c.high<Math.max(c.open,c.close,c.low))e.push("INVALID_HIGH");if(c.low>Math.min(c.open,c.close,c.high))e.push("INVALID_LOW");}
+ if(c.volume==null){if(requireVolume)e.push("MISSING_VOLUME");}else if(!Number.isFinite(c.volume)||c.volume<0)e.push("INVALID_VOLUME");
+ if(Number.isFinite(t)&&t>now+60000)e.push("FUTURE_CANDLE");const m=timeframeMinutes(c.timeframe);if(Number.isFinite(t)&&m&&t%(m*60000)!==0)e.push("MISALIGNED_OPEN_TIME");return e;
 }
-
-export function deduplicateCandles(rows) {
-  const map = new Map();
-  for (const row of rows) map.set(`${row.instrument_key}|${row.timeframe}|${row.candle_open_at}`, row);
-  return [...map.values()].sort((a,b) => Date.parse(a.candle_open_at) - Date.parse(b.candle_open_at));
-}
+export function deduplicateCandles(rows){const map=new Map();for(const r of rows){const k=`${r.instrument_key}|${r.timeframe}|${r.candle_open_at}`,p=map.get(k);if(!p||(r.is_closed===true&&p.is_closed!==true))map.set(k,r);}return [...map.values()].sort((a,b)=>Date.parse(a.candle_open_at)-Date.parse(b.candle_open_at));}
+export function inspectCandleSeries(rows,timeframe){const m=timeframeMinutes(timeframe),sorted=deduplicateCandles(rows),seen=new Set(),errors=[],gaps=[];let duplicates=0;for(const c of rows){const k=`${c.instrument_key}|${c.timeframe}|${c.candle_open_at}`;if(seen.has(k))duplicates++;seen.add(k);const e=validateCandle(c);if(e.length)errors.push({candle_open_at:c.candle_open_at,errors:e});}if(m)for(let i=1;i<sorted.length;i++){const d=(Date.parse(sorted[i].candle_open_at)-Date.parse(sorted[i-1].candle_open_at))/60000;if(d>m*1.5)gaps.push({from:sorted[i-1].candle_open_at,to:sorted[i].candle_open_at,gapMinutes:d,missingBars:Math.max(1,Math.round(d/m)-1)});}return{inputCount:rows.length,uniqueCount:sorted.length,duplicateCount:duplicates,invalidCount:errors.length,errors,gapCount:gaps.length,gaps};}
