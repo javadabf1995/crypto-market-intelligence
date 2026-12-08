@@ -165,7 +165,7 @@ begin
   ), gap_stats as (
     select instrument_key,timeframe,
       count(*) filter(where extract(epoch from (candle_open_at-previous_at))/60 >
-        case timeframe when '1m' then 1.5 when '3m' then 4.5 when '5m' then 7.5 when '15m' then 22.5 when '30m' then 45 when '1h' then 90 when '4h' then 360 else 7.5 end) as gap_count,
+        case timeframe when '1m' then 1.5 when '3m' then 4.5 when '5m' then 7.5 when '15m' then 22.5 when '15min' then 22.5 when '30m' then 45 when '30min' then 45 when '1h' then 90 when '4h' then 360 else 7.5 end) as gap_count,
       max(extract(epoch from (candle_open_at-previous_at))/60) filter(where previous_at is not null) as max_gap_minutes
     from ordered
     where previous_at is not null
@@ -179,7 +179,7 @@ begin
       case
         when s.last_closed_at is null then 'NO_DATA'
         when i.asset_class='crypto' and s.last_closed_at < now() - make_interval(mins =>
-          case i.timeframe when '1m' then 3 when '3m' then 9 when '5m' then 15 when '15m' then 45 when '1h' then 180 else 720 end) then 'STALE'
+          case i.timeframe when '1m' then 3 when '3m' then 9 when '5m' then 15 when '15m' then 45 when '15min' then 45 when '30min' then 90 when '1h' then 180 else 720 end) then 'STALE'
         when coalesce(g.gap_count,0)>0 then 'GAPS'
         else 'HEALTHY'
       end as quality_status
