@@ -1,0 +1,43 @@
+name: Market Intelligence
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/5 * * * *"
+concurrency:
+  group: market-intelligence-live
+  cancel-in-progress: false
+jobs:
+  collect-scan-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+      ENABLE_TWELVEDATA_MARKETS: ${{ vars.ENABLE_TWELVEDATA_MARKETS || 'false' }}
+      MARKET_CONCURRENCY: "4"
+      MARKET_REQUEST_DELAY_MS: "300"
+      MARKET_CANDLE_LOOKBACK: "500"
+      MARKET_SCAN_HISTORY: "2000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Validate required secrets
+        shell: bash
+        run: |
+          test -n "$SUPABASE_URL" || { echo "Missing SUPABASE_URL repository secret"; exit 1; }
+          test -n "$SUPABASE_SECRET_KEY" || { echo "Missing SUPABASE_SECRET_KEY repository secret"; exit 1; }
+      - run: npm ci
+      - name: Sync instrument universe
+        run: npm run market:universe:sync
+      - name: Collect market candles
+        run: npm run market:collect
+      - name: Evaluate signals and paper outcomes
+        run: npm run market:scan
+      - name: Audit data quality
+        run: npm run market:quality
+      - name: Refresh paper outcomes
+        run: npm run market:outcomes
