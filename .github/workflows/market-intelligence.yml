@@ -1,5 +1,6 @@
 name: Market Intelligence
 on:
+  pull_request:
   workflow_dispatch:
   schedule:
     - cron: "*/5 * * * *"
@@ -7,7 +8,20 @@ concurrency:
   group: market-intelligence-live
   cancel-in-progress: false
 jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
   collect-scan-audit:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -18,6 +32,7 @@ jobs:
       MARKET_CONCURRENCY: "4"
       MARKET_REQUEST_DELAY_MS: "300"
       MARKET_CANDLE_LOOKBACK: "500"
+      MARKET_INCREMENTAL_LIMIT: "100"
       MARKET_SCAN_HISTORY: "2000"
     steps:
       - uses: actions/checkout@v4
