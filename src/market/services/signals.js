@@ -1,86 +1,53 @@
-const PROFILES = {
-  crypto: { minBars: 30, minMovePct: 0.7, minScore: 65, requireVolume: true },
-  equity: { minBars: 30, minMovePct: 0.5, minScore: 65, requireVolume: true },
-  forex: { minBars: 30, minMovePct: 0.12, minScore: 62, requireVolume: false },
-  index: { minBars: 30, minMovePct: 0.35, minScore: 65, requireVolume: false },
-  commodity: { minBars: 30, minMovePct: 0.35, minScore: 65, requireVolume: false }
+import { atr,detectRsiDivergence,ema,macd,marketStructure,rsi } from "./indicators.js";
+import { timeframeMinutes } from "./normalize.js";
+const PROFILES={
+ crypto:{minBars:55,minMovePct:.6,minScore:68,requireVolume:true,minVolumeRatio:1.4,staleBars:3},
+ equity:{minBars:55,minMovePct:.4,minScore:66,requireVolume:true,minVolumeRatio:1.25,staleBars:3},
+ forex:{minBars:55,minMovePct:.08,minScore:64,requireVolume:false,minVolumeRatio:1,staleBars:4},
+ index:{minBars:55,minMovePct:.3,minScore:66,requireVolume:false,minVolumeRatio:1,staleBars:4},
+ commodity:{minBars:55,minMovePct:.3,minScore:66,requireVolume:false,minVolumeRatio:1,staleBars:4}
 };
-
-function mean(values) { return values.reduce((a,b) => a+b, 0) / values.length; }
-function std(values) {
-  if (values.length < 2) return 0;
-  const m = mean(values);
-  return Math.sqrt(mean(values.map(v => (v-m)**2)));
+const mean=v=>v.length?v.reduce((a,b)=>a+b,0)/v.length:null;
+const std=v=>{if(v.length<2)return 0;const m=mean(v);return Math.sqrt(mean(v.map(x=>(x-m)**2)));};
+const latest=v=>{for(let i=v.length-1;i>=0;i--)if(Number.isFinite(v[i]))return v[i];return null;};
+function volumeFeatures(c){const prev=c.slice(-21,-1).map(x=>x.volume).filter(Number.isFinite),cur=c.at(-1).volume;if(!Number.isFinite(cur)||prev.length<10)return{volumeRatio:null,volumeZscore:null};const m=mean(prev),d=std(prev);return{volumeRatio:m>0?cur/m:null,volumeZscore:d>0?(cur-m)/d:null};}
+function candleShape(c){const r=c.high-c.low;if(r<=0)return{bodyPct:0,closeLocation:.5,upperWickPct:0,lowerWickPct:0};return{bodyPct:Math.abs(c.close-c.open)/r,closeLocation:(c.close-c.low)/r,upperWickPct:(c.high-Math.max(c.open,c.close))/r,lowerWickPct:(Math.min(c.open,c.close)-c.low)/r};}
+function trendFor(c){if(!c||c.length<20)return{state:"INSUFFICIENT_HISTORY",ema20:null,ema50:null};const close=c.at(-1).close,e20=latest(ema(c.map(x=>x.close),20)),e50=latest(ema(c.map(x=>x.close),50));return{state:close>e20&&(e50==null||e20>e50)?"BULLISH":close<e20&&(e50==null||e20<e50)?"BEARISH":"MIXED",ema20:e20,ema50:e50};}
+export function evaluateCandles(instrument,input,{higherTimeframes={},now=Date.now()}={}){
+ const p=PROFILES[instrument.asset_class];if(!p)return{eligible:false,reason:"UNSUPPORTED_ASSET_CLASS"};
+ const c=input.filter(x=>x.is_closed!==false).sort((a,b)=>Date.parse(a.candle_open_at)-Date.parse(b.candle_open_at));
+ if(c.length<p.minBars)return{eligible:false,reason:"NOT_ENOUGH_CANDLES"};
+ const cur=c.at(-1),prev=c.at(-2),mins=timeframeMinutes(instrument.timeframe),closeTime=Date.parse(cur.candle_close_at||cur.candle_open_at);
+ if(instrument.asset_class==="crypto"&&mins&&Number.isFinite(closeTime)&&now-closeTime>mins*p.staleBars*60000)return{eligible:false,reason:"STALE_CANDLES"};
+ const closes=c.map(x=>x.close),priorHigh=c.slice(-21,-1).map(x=>x.high),priorLow=c.slice(-21,-1).map(x=>x.low);
+ const rangeHigh=priorHigh.length?Math.max(...priorHigh):null,rangeLow=priorLow.length?Math.min(...priorLow):null;
+ const momentum=(cur.close/closes.at(-6)-1)*100,momentum20=closes.length>=21?(cur.close/closes.at(-21)-1)*100:null;
+ const returns=closes.slice(-21).slice(1).map((v,i)=>(v/closes.slice(-21)[i]-1)*100),volatility=std(returns);
+ const e20=latest(ema(closes,20)),e50=latest(ema(closes,50)),e200=latest(ema(closes,200)),rv=rsi(closes),rsi14=latest(rv),atr14=latest(atr(c)),atrPct=atr14?atr14/cur.close*100:null;
+ const macdHistogram=latest(macd(closes).histogram),{volumeRatio,volumeZscore}=volumeFeatures(c),structure=marketStructure(c),divergence=detectRsiDivergence(c,rv),shape=candleShape(cur);
+ const rangePosition=rangeHigh===rangeLow?.5:rangeHigh==null?.5:(cur.close-rangeLow)/(rangeHigh-rangeLow);
+ const closeBreak=rangeHigh!=null&&cur.close>rangeHigh,wickBreak=rangeHigh!=null&&cur.high>rangeHigh;
+ const failedBreak=wickBreak&&!closeBreak,weakBreak=closeBreak&&shape.closeLocation<.58&&shape.upperWickPct>Math.max(shape.bodyPct,.18);
+ const bullishTrend=e20!=null&&e50!=null&&cur.close>e20&&e20>=e50,bearishTrend=e20!=null&&e50!=null&&cur.close<e20&&e20<=e50;
+ const volumeConfirmed=!p.requireVolume||(volumeRatio!=null&&volumeRatio>=p.minVolumeRatio),volumeExpansion=volumeRatio!=null&&volumeRatio>=1.4;
+ const bullishStructure=structure.state==="BULLISH_HH_HL"||structure.bos==="BULLISH_BOS";
+ const bullishCandle=cur.close>cur.open&&cur.close>prev.close&&shape.closeLocation>=.62;
+ const mtf=Object.fromEntries(Object.entries(higherTimeframes).map(([tf,bars])=>[tf,trendFor(bars)]));
+ const available=Object.values(mtf).filter(x=>x.state!=="INSUFFICIENT_HISTORY"),bull=available.filter(x=>x.state==="BULLISH").length,bear=available.filter(x=>x.state==="BEARISH").length;
+ const mtfAlignment=!available.length?"UNAVAILABLE":bull>bear?"BULLISH":bear>bull?"BEARISH":"MIXED";
+ const preMove=momentum>=p.minMovePct*.35&&bullishTrend&&(volumeRatio==null||volumeRatio>=1.15)&&!failedBreak;
+ const earlyMove=momentum>=p.minMovePct&&bullishTrend&&volumeConfirmed&&(volumeExpansion||!p.requireVolume);
+ const confirmed=closeBreak&&bullishCandle&&volumeConfirmed&&(bullishStructure||bullishTrend),fakeout=failedBreak||weakBreak;
+ let score=0;const reasons=[],add=(points,reason)=>{score+=points;reasons.push({points,reason});};
+ if(momentum>=p.minMovePct*2.5)add(18,"STRONG_SHORT_TERM_MOMENTUM");else if(momentum>=p.minMovePct*1.5)add(13,"POSITIVE_SHORT_TERM_MOMENTUM");else if(momentum>=p.minMovePct*.5)add(7,"EARLY_POSITIVE_MOMENTUM");
+ if(bullishTrend)add(12,"EMA_TREND_ALIGNMENT");if(e200!=null&&cur.close>e200)add(5,"ABOVE_EMA200");
+ if(closeBreak)add(18,"CLOSE_CONFIRMED_RANGE_BREAKOUT");else if(rangePosition>=.88)add(7,"NEAR_RANGE_RESISTANCE");
+ if(p.requireVolume){if(volumeRatio>=3)add(18,"VOLUME_EXPANSION_3X");else if(volumeRatio>=2)add(15,"VOLUME_EXPANSION_2X");else if(volumeRatio>=p.minVolumeRatio)add(10,"VOLUME_EXPANSION");}else add(7,"CENTRALIZED_VOLUME_NOT_AVAILABLE");
+ if(bullishStructure)add(10,"BULLISH_MARKET_STRUCTURE");if(bullishCandle)add(8,"BULLISH_CANDLE_CONFIRMATION");if(mtfAlignment==="BULLISH")add(8,"HIGHER_TIMEFRAME_ALIGNMENT");if(divergence==="BULLISH_REGULAR")add(6,"BULLISH_RSI_DIVERGENCE");if(rsi14>50&&rsi14<78)add(5,"RSI_BULLISH_MOMENTUM_ZONE");
+ if(fakeout){score-=28;reasons.push({points:-28,reason:failedBreak?"FAILED_BREAKOUT_REJECTION":"WEAK_BREAKOUT_UPPER_WICK"});}if(bearishTrend){score-=12;reasons.push({points:-12,reason:"BEARISH_EMA_TREND"});}if(mtfAlignment==="BEARISH"){score-=8;reasons.push({points:-8,reason:"HIGHER_TIMEFRAME_BEARISH_ALIGNMENT"});}
+ score=Math.max(0,Math.min(100,Math.round(score)));
+ const signalStage=fakeout?"FAKEOUT":confirmed?"CONFIRMED":earlyMove?"EARLY_MOVE":preMove?"PRE_MOVE":"NONE";
+ const isSignal=score>=p.minScore&&(signalStage==="CONFIRMED"||(signalStage==="EARLY_MOVE"&&score>=p.minScore+5));
+ return{eligible:true,result:{instrument_key:instrument.instrument_key,asset_class:instrument.asset_class,provider:instrument.provider,timeframe:instrument.timeframe,observed_at:cur.candle_close_at||cur.candle_open_at,current_price:cur.close,previous_price:prev.close,momentum_pct:momentum,volume_ratio:volumeRatio,realized_volatility_pct:volatility,range_position:rangePosition,score,is_signal:isSignal,reasons,candle_open_at:cur.candle_open_at,signal_stage:signalStage,signal_quality:score>=82?"HIGH":score>=68?"MEDIUM":"LOW",trend_state:bearishTrend?"BEARISH":bullishTrend?"BULLISH":"MIXED",rsi14,atr_pct:atrPct,ema20:e20,ema50:e50,ema200:e200,macd_histogram:macdHistogram,volume_zscore:volumeZscore,breakout_level:rangeHigh,structure_state:structure.state,divergence,mtf_alignment:mtfAlignment,invalidation_price:atr14?cur.close-1.5*atr14:null,target_price:atr14?cur.close+2*atr14:null,features:{momentum20_pct:momentum20,atr14,structure,candle_shape:shape,volume_ratio:volumeRatio,volume_zscore:volumeZscore,higher_timeframes:mtf,failed_breakout:failedBreak,weak_breakout:weakBreak,pre_move:preMove,early_move:earlyMove,confirmed_breakout:confirmed}}};
 }
-
-export function evaluateCandles(instrument, input) {
-  const profile = PROFILES[instrument.asset_class];
-  if (!profile) return { eligible: false, reason: "UNSUPPORTED_ASSET_CLASS" };
-  const candles = input.filter(c => c.is_closed !== false).sort((a,b) => Date.parse(a.candle_open_at)-Date.parse(b.candle_open_at));
-  if (candles.length < profile.minBars) return { eligible: false, reason: "NOT_ENOUGH_CANDLES" };
-
-  const current = candles.at(-1);
-  const lookback = candles.slice(-25, -1);
-  const prior = candles.at(-2);
-  const closes = candles.slice(-21, -1).map(c => c.close);
-  const returns = candles.slice(-20).slice(1).map((c,i) => (c.close / candles.slice(-20)[i].close - 1) * 100);
-  const movePct = (current.close / candles.at(-6).close - 1) * 100;
-  const avgVolume = lookback.map(c => c.volume).filter(Number.isFinite);
-  const hasVolume = avgVolume.length >= 10 && Number.isFinite(current.volume);
-  const volumeRatio = hasVolume && mean(avgVolume) > 0 ? current.volume / mean(avgVolume) : null;
-  const volatilityPct = std(returns);
-  const rollingHigh = Math.max(...lookback.map(c => c.high));
-  const rollingLow = Math.min(...lookback.map(c => c.low));
-  const rangePosition = rollingHigh === rollingLow ? 0.5 : (current.close - rollingLow) / (rollingHigh - rollingLow);
-
-  let score = 0;
-  const reasons = [];
-  const add = (points, reason) => { score += points; reasons.push({ points, reason }); };
-
-  if (movePct >= profile.minMovePct * 3) add(30, "STRONG_SHORT_TERM_MOMENTUM");
-  else if (movePct >= profile.minMovePct * 1.8) add(22, "POSITIVE_SHORT_TERM_MOMENTUM");
-  else if (movePct >= profile.minMovePct) add(14, "EARLY_POSITIVE_MOMENTUM");
-
-  if (current.close > rollingHigh) add(25, "CLOSE_ABOVE_PREVIOUS_24_BAR_HIGH");
-  else if (rangePosition >= 0.85) add(14, "NEAR_RANGE_HIGH");
-
-  if (hasVolume) {
-    if (volumeRatio >= 3) add(25, "VOLUME_EXPANSION_3X");
-    else if (volumeRatio >= 2) add(19, "VOLUME_EXPANSION_2X");
-    else if (volumeRatio >= 1.4) add(12, "VOLUME_EXPANSION");
-  } else if (profile.requireVolume) {
-    return { eligible: false, reason: "INSUFFICIENT_VOLUME_HISTORY" };
-  } else {
-    add(8, "VOLUME_NOT_USED_FOR_THIS_MARKET");
-  }
-
-  if (current.close > current.open && current.close > prior.close) add(10, "POSITIVE_CANDLE_CONFIRMATION");
-  if (volatilityPct > 0 && volatilityPct < 3) add(10, "CONTROLLED_REALIZED_VOLATILITY");
-
-  score = Math.min(score, 100);
-  const signal = score >= profile.minScore && movePct >= profile.minMovePct &&
-    (!profile.requireVolume || (volumeRatio !== null && volumeRatio >= 1.4));
-
-  return {
-    eligible: true,
-    result: {
-      instrument_key: instrument.instrument_key,
-      asset_class: instrument.asset_class,
-      provider: instrument.provider,
-      timeframe: instrument.timeframe,
-      observed_at: current.candle_close_at || current.candle_open_at,
-      current_price: current.close,
-      previous_price: prior.close,
-      momentum_pct: movePct,
-      volume_ratio: volumeRatio,
-      realized_volatility_pct: volatilityPct,
-      range_position: rangePosition,
-      score,
-      is_signal: signal,
-      reasons,
-      candle_open_at: current.candle_open_at
-    }
-  };
-}
-
-export const signalProfiles = PROFILES;
+export const signalProfiles=PROFILES;
