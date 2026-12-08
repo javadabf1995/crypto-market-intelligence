@@ -20,12 +20,13 @@ if ([version]($nodeVersion.TrimStart("v")) -lt [version]"24.0") {
 }
 
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$Runner`""
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$trigger.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) -RepetitionDuration (New-TimeSpan -Days 1)).Repetition
+$logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$repeatTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) -RepetitionDuration (New-TimeSpan -Days 3650)
+$triggers = @($logonTrigger, $repeatTrigger)
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2) -MultipleInstances IgnoreNew -RunOnlyIfNetworkAvailable
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
 
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description "Collect market candles, scan signals and evaluate paper outcomes. Runs in the logged-in user session so local VPN routing and .env remain available." -Force | Out-Null
+Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings -Principal $principal -Description "Collect market candles, scan signals and evaluate paper outcomes. Runs in the logged-in user session so local VPN routing and .env remain available." -Force | Out-Null
 Write-Host "Scheduled task installed: $TaskName"
 Write-Host "Interval: every $IntervalMinutes minutes after user logon"
 Write-Host "Run context: current Windows user; VPN must be connected"
