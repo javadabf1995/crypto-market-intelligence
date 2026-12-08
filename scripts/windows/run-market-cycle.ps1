@@ -33,6 +33,10 @@ try {
     throw "Node.js 24 or newer is required. Detected $nodeVersion."
   }
 
+  # A scheduled cycle must collect the full enabled universe, not only a stale retry queue.
+  $env:MARKET_RETRY_FAILED_ONLY = "false"
+  $env:MARKET_INSTRUMENT_KEYS = ""
+
   Write-Host "Market cycle started. Secrets are not printed."
   Invoke-MarketStep -Name "Incremental market collection" -Command "market:collect"
   Invoke-MarketStep -Name "Signal scan" -Command "market:scan"
