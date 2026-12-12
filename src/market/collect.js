@@ -33,8 +33,12 @@ async function processInstrument(item,runId){const start=Date.now();let fetchedC
  const minutes=timeframeMinutes(item.timeframe),last=await latestClosed(item);let limit=LOOKBACK,options={};
  if(last&&minutes){const duration=minutes*60000,now=Date.now(),maxBackfill=now-LOOKBACK*duration;options.startTime=Math.max(Date.parse(last)-duration,maxBackfill);options.endTime=now;limit=INCREMENTAL_LIMIT;}
  const fetched=await retry(`${item.instrument_key} provider`,()=>fetchInstrumentCandles(item,limit,options));fetchedCount=fetched.length;
+ if(fetchedCount===0){
+  console.warn("[SKIPPED]",item.instrument_key,"provider returned an empty candle series; no candles are available for this request.");
+  return{success:true,skipped:true,runRow:null};
+ }
  const unique=deduplicateCandles(fetched),valid=unique.filter(c=>validateCandle(c).length===0);validCount=valid.length;
- if(!valid.length)throw new Error("Provider returned no valid candles.");
+ if(!valid.length)throw new Error(`Provider returned ${fetchedCount} candles, but none passed validation.`);
  savedCount=await saveCandles(valid,item.instrument_key);
  return{success:true,runRow:{run_id:runId,instrument_key:item.instrument_key,status:"success",fetched_count:fetchedCount,valid_count:validCount,saved_count:savedCount,duration_ms:Date.now()-start,error_message:null}};
  }catch(e){console.error("[FAILED]",item.instrument_key,e.message);return{success:false,runRow:{run_id:runId,instrument_key:item.instrument_key,status:"failed",fetched_count:fetchedCount,valid_count:validCount,saved_count:savedCount,duration_ms:Date.now()-start,error_message:e.message.slice(0,1000)}};}}
@@ -43,9 +47,9 @@ async function main(){const runId=randomUUID(),all=await loadEnabledMarketInstru
  const retryOnly=process.env.MARKET_RETRY_FAILED_ONLY==="true";let pending=retryOnly?await loadPending():new Set(items.map(x=>x.instrument_key));if(retryOnly)items=items.filter(x=>pending.has(x.instrument_key));else await persistPending(pending);
  console.log("OPTIMIZED INCREMENTAL COLLECTION",runId,"selected",items.length,"concurrency",CONCURRENCY,"delay",DELAY,"initial lookback",LOOKBACK,"incremental limit",INCREMENTAL_LIMIT,"retry only",retryOnly);
  if(!items.length){console.log("No pending instruments.");return;}await register(items);
- let next=0,done=0,ok=0,failed=0;const reports=[];let chain=Promise.resolve();
- const worker=async()=>{while(true){const i=next++;if(i>=items.length)return;const item=items[i],result=await processInstrument(item,runId);reports.push(result.runRow);if(result.success){ok++;pending.delete(item.instrument_key);}else failed++;done++;const snapshot=[...pending];chain=chain.then(()=>persistPending(snapshot));await chain;console.log("PROGRESS",done+"/"+items.length,"success",ok,"failed",failed,"remaining",pending.size);await sleep(DELAY);}};
+ let next=0,done=0,ok=0,skipped=0,failed=0;const reports=[];let chain=Promise.resolve();
+ const worker=async()=>{while(true){const i=next++;if(i>=items.length)return;const item=items[i],result=await processInstrument(item,runId);reports.push(...(result.runRow?[result.runRow]:[]));if(result.success){if(result.skipped)skipped++;else ok++;pending.delete(item.instrument_key);}else failed++;done++;const snapshot=[...pending];chain=chain.then(()=>persistPending(snapshot));await chain;console.log("PROGRESS",done+"/"+items.length,"success",ok,"failed",failed,"remaining",pending.size);await sleep(DELAY);}};
  await Promise.all(Array.from({length:Math.min(CONCURRENCY,items.length)},worker));await chain;await saveReports(reports);
- console.log("COLLECTION FINISHED","processed",done,"success",ok,"failed",failed,"remaining",pending.size);if(failed)process.exitCode=2;
+ console.log("COLLECTION FINISHED","processed",done,"success",ok,"skipped_no_data",skipped,"failed",failed,"remaining",pending.size);if(failed)process.exitCode=2;
 }
 main().catch(e=>{console.error("Market collection aborted:",e.message);process.exitCode=1;});
