@@ -25,15 +25,9 @@ function Invoke-MarketStep {
   Write-CycleLog ("===== " + $Name + " | " + (Get-Date -Format o) + " =====")
   Write-CycleLog ("Running: npm run $Command")
 
-  # Capture native output and its exit code so the full failure is preserved in the log.
-  $stepOutput = @(& npm.cmd run $Command 2>&1)
+  # Stream output immediately to both the console and the daily log.
+  & npm.cmd run $Command 2>&1 | Tee-Object -FilePath $LogFile -Append
   $stepExitCode = $LASTEXITCODE
-
-  foreach ($line in $stepOutput) {
-    $lineText = $line.ToString()
-    Write-Host $lineText
-    Add-Content -Path $LogFile -Value $lineText
-  }
 
   Write-CycleLog ("===== $Name finished with exit code $stepExitCode | " + (Get-Date -Format o) + " =====")
 
@@ -52,7 +46,7 @@ try {
     throw "Node.js 24 or newer is required. Detected $nodeVersion."
   }
 
-  # Conservative settings: the full-universe manual run succeeded at these values.
+  # Conservative settings for the unstable network path.
   $env:MARKET_RETRY_FAILED_ONLY = "false"
   $env:MARKET_INSTRUMENT_KEYS = ""
   $env:MARKET_CONCURRENCY = "1"
