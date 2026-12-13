@@ -17,8 +17,11 @@ async function backfill(item,start,end){const minutes=timeframeMinutes(item.time
  return{fetched,valid:validCount,saved,requests};
 }
 async function main(){if(!Number.isInteger(DAYS)||DAYS<1||DAYS>365)throw new Error("MARKET_BACKFILL_DAYS must be between 1 and 365.");
- const runId=randomUUID(),end=Date.now(),start=end-DAYS*DAY,items=await loadEnabledMarketInstruments();
- console.log("MULTI-PROVIDER HISTORICAL BACKFILL",runId,"days",DAYS,"instruments",items.length,"concurrency",CONCURRENCY);
+ const runId=randomUUID(),end=Date.now(),start=end-DAYS*DAY,allItems=await loadEnabledMarketInstruments();
+ const requested=[...new Set((process.env.MARKET_INSTRUMENT_KEYS||"").split(",").map(x=>x.trim()).filter(Boolean))];
+ const items=requested.length?allItems.filter(x=>requested.includes(x.instrument_key)):allItems;
+ if(requested.length&&items.length!==requested.length){const found=new Set(items.map(x=>x.instrument_key));throw new Error(`Requested instruments are missing or disabled: ${requested.filter(x=>!found.has(x)).join(", ")}`);}
+ console.log("MULTI-PROVIDER HISTORICAL BACKFILL",runId,"days",DAYS,"instruments",items.length,"filtered",requested.length>0,"concurrency",CONCURRENCY);
  let next=0,done=0,success=0,failed=0;const reports=[];
  const worker=async()=>{while(true){const i=next++;if(i>=items.length)return;const item=items[i],started=Date.now();try{const r=await backfill(item,start,end);reports.push({run_id:runId,instrument_key:item.instrument_key,status:"success",fetched_count:r.fetched,valid_count:r.valid,saved_count:r.saved,duration_ms:Date.now()-started,error_message:null});success++;console.log("BACKFILL OK",item.instrument_key,r);}catch(e){reports.push({run_id:runId,instrument_key:item.instrument_key,status:"failed",fetched_count:0,valid_count:0,saved_count:0,duration_ms:Date.now()-started,error_message:e.message.slice(0,1000)});failed++;console.error("BACKFILL FAILED",item.instrument_key,e.message);}done++;console.log("BACKFILL PROGRESS",done+"/"+items.length,"success",success,"failed",failed);await sleep(DELAY);}};
  await Promise.all(Array.from({length:Math.min(CONCURRENCY,items.length)},worker));
