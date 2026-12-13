@@ -8,9 +8,9 @@ const DAYS=Number(process.env.MARKET_BACKFILL_DAYS||30),DELAY=Number(process.env
 const LIMIT=1000,WRITE_BATCH=250,CONCURRENCY=Math.max(1,Math.min(Number(process.env.MARKET_BACKFILL_CONCURRENCY||3),5)),DAY=86400000;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function save(rows){let saved=0;for(let i=0;i<rows.length;i+=WRITE_BATCH){const{error}=await supabase.from("market_candles").upsert(rows.slice(i,i+WRITE_BATCH),{onConflict:"instrument_key,timeframe,candle_open_at"});if(error)throw new Error(`Candle upsert failed: ${error.message}`);saved+=Math.min(WRITE_BATCH,rows.length-i);}return saved;}
-async function backfill(item,start,end){const minutes=timeframeMinutes(item.timeframe);if(!minutes)throw new Error(`Unsupported timeframe ${item.timeframe}`);const interval=minutes*60000;let cursor=start,fetched=0,validCount=0,saved=0,requests=0;
- while(cursor<=end){const rows=await fetchInstrumentCandles(item,LIMIT,{startTime:cursor,endTime:end});requests++;fetched+=rows.length;if(!rows.length)break;const sorted=rows.sort((a,b)=>Date.parse(a.candle_open_at)-Date.parse(b.candle_open_at)),closed=sorted.filter(x=>x.is_closed),unique=deduplicateCandles(closed),valid=unique.filter(x=>validateCandle(x).length===0);validCount+=valid.length;if(valid.length)saved+=await save(valid);
-  const last=Date.parse(sorted.at(-1).candle_open_at),next=last+interval;if(!Number.isFinite(next)||next<=cursor)throw new Error("Backfill pagination did not advance.");cursor=next;
+async function backfill(item,start,end){const minutes=timeframeMinutes(item.timeframe);if(!minutes)throw new Error(`Unsupported timeframe ${item.timeframe}`);let cursorEnd=end,fetched=0,validCount=0,saved=0,requests=0;
+ while(cursorEnd>=start){const rows=await fetchInstrumentCandles(item,LIMIT,{startTime:start,endTime:cursorEnd});requests++;fetched+=rows.length;if(!rows.length)break;const sorted=rows.sort((a,b)=>Date.parse(a.candle_open_at)-Date.parse(b.candle_open_at)),closed=sorted.filter(x=>x.is_closed),unique=deduplicateCandles(closed),valid=unique.filter(x=>validateCandle(x).length===0);validCount+=valid.length;if(valid.length)saved+=await save(valid);
+  const earliest=Date.parse(sorted[0].candle_open_at),nextEnd=earliest-1;if(!Number.isFinite(nextEnd)||nextEnd>=cursorEnd)throw new Error("Backfill pagination did not move backwards.");cursorEnd=nextEnd;
   console.log(`  ${item.instrument_key} page ${requests}: fetched=${rows.length}, valid=${valid.length}, saved=${saved}`);
   if(rows.length<LIMIT)break;await sleep(DELAY);
  }
