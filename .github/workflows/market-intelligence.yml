@@ -6,7 +6,7 @@ on:
       instrument_keys:
         description: "Comma-separated instrument keys for a safe pilot run"
         required: true
-        default: "BINANCE:BTCUSDT,BINANCE:ETHUSDT"
+        default: "TOOBIT:BTCUSDT,TOOBIT:ETHUSDT"
         type: string
 concurrency:
   group: market-intelligence-live
@@ -39,7 +39,9 @@ jobs:
       MARKET_REQUEST_DELAY_MS: "1000"
       MARKET_CANDLE_LOOKBACK: "500"
       MARKET_INCREMENTAL_LIMIT: "100"
-      MARKET_SCAN_HISTORY: "500"
+      MARKET_SCAN_HISTORY: "3000"
+      MARKET_BACKFILL_DAYS: "20"
+      MARKET_BACKFILL_CONCURRENCY: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,6 +54,8 @@ jobs:
           test -n "$SUPABASE_SECRET_KEY" || { echo "Missing SUPABASE_SECRET_KEY repository secret"; exit 1; }
       - name: Install dependencies
         run: npm ci
+      - name: Backfill pilot history
+        run: npm run market:backfill
       - name: Collect pilot candles
         run: npm run market:collect
       - name: Evaluate pilot signals
