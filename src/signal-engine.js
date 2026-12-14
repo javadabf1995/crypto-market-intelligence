@@ -15,13 +15,16 @@ const CONFIG = {
   CHAIN: "solana",
 
   LOOKBACK_HOURS: 24,
-  MAX_LATEST_AGE_MINUTES: 15,
+  MAX_LATEST_AGE_MINUTES: 10,
+  MAX_SNAPSHOT_GAP_MINUTES: 20,
+  MAX_PRICE_CHANGE_PCT: 30,
 
   MIN_LIQUIDITY_USD: 5000,
-  MIN_PRICE_CHANGE_PCT: 2,
+  MIN_EARLY_PRICE_CHANGE_PCT: 0.3,
+  MAX_EARLY_PRICE_CHANGE_PCT: 3,
   MIN_VOLUME_SURGE: 1.5,
 
-  SIGNAL_SCORE_THRESHOLD: 65,
+  SIGNAL_SCORE_THRESHOLD: 55,
 
   DATABASE_PAGE_SIZE: 1000,
   INSERT_BATCH_SIZE: 100,
@@ -126,74 +129,40 @@ function groupSnapshotsByPair(snapshots) {
 function calculateScore(metrics) {
   let score = 0;
   const reasons = [];
-
   const add = (points, reason) => {
     score += points;
-    reasons.push({
-      points,
-      reason,
-    });
+    reasons.push({ points, reason });
   };
 
-  // Price momentum
-  if (metrics.priceChangePct >= 10) {
-    add(35, "Price increased by at least 10%");
-  } else if (metrics.priceChangePct >= 5) {
-    add(28, "Price increased by at least 5%");
-  } else if (metrics.priceChangePct >= 2) {
-    add(20, "Price increased by at least 2%");
-  } else if (metrics.priceChangePct >= 0.5) {
-    add(10, "Positive price momentum");
+  // Early momentum: reward a controlled move, not an already completed pump.
+  if (metrics.priceChangePct >= 0.3 && metrics.priceChangePct <= 1.5) {
+    add(12, "Early positive price momentum");
+  } else if (metrics.priceChangePct > 1.5 && metrics.priceChangePct <= 3) {
+    add(6, "Moderate positive price momentum");
   }
 
-  // Volume acceleration
   if (metrics.volumeSurgeRatio !== null) {
-    if (metrics.volumeSurgeRatio >= 3) {
-      add(25, "Strong 5-minute volume increase");
-    } else if (metrics.volumeSurgeRatio >= 2) {
-      add(20, "High 5-minute volume increase");
-    } else if (metrics.volumeSurgeRatio >= 1.5) {
-      add(12, "Increasing 5-minute volume");
-    }
+    if (metrics.volumeSurgeRatio >= 3) add(25, "Strong 5-minute volume acceleration");
+    else if (metrics.volumeSurgeRatio >= 2) add(20, "High 5-minute volume acceleration");
+    else if (metrics.volumeSurgeRatio >= 1.5) add(10, "Increasing 5-minute volume");
   }
 
-  // Buy pressure
-  if (metrics.buyPressurePct >= 75) {
-    add(20, "Strong buying pressure");
-  } else if (metrics.buyPressurePct >= 65) {
-    add(15, "Positive buying pressure");
-  } else if (metrics.buyPressurePct >= 55) {
-    add(8, "Moderate buying pressure");
-  }
+  if (metrics.buyPressurePct >= 75) add(20, "Strong buying pressure");
+  else if (metrics.buyPressurePct >= 65) add(15, "Positive buying pressure");
+  else if (metrics.buyPressurePct >= 55) add(8, "Moderate buying pressure");
 
-  // Trading activity
   const totalTrades = metrics.buys + metrics.sells;
+  if (totalTrades >= 30) add(10, "High trading activity");
+  else if (totalTrades >= 15) add(7, "Good trading activity");
+  else if (totalTrades >= 10) add(5, "Sustained trading activity");
 
-  if (totalTrades >= 30) {
-    add(10, "High trading activity");
-  } else if (totalTrades >= 15) {
-    add(7, "Good trading activity");
-  } else if (totalTrades >= 5) {
-    add(4, "Some trading activity");
-  }
+  if (metrics.liquidityUsd >= 50000) add(15, "Liquidity above $50,000");
+  else if (metrics.liquidityUsd >= 20000) add(12, "Liquidity above $20,000");
+  else if (metrics.liquidityUsd >= 10000) add(8, "Liquidity above $10,000");
+  else if (metrics.liquidityUsd >= 5000) add(4, "Liquidity above $5,000");
 
-  // Liquidity
-  if (metrics.liquidityUsd >= 50000) {
-    add(15, "Liquidity above $50,000");
-  } else if (metrics.liquidityUsd >= 20000) {
-    add(12, "Liquidity above $20,000");
-  } else if (metrics.liquidityUsd >= 10000) {
-    add(8, "Liquidity above $10,000");
-  } else if (metrics.liquidityUsd >= 5000) {
-    add(4, "Liquidity above $5,000");
-  }
-
-  return {
-    score: Math.min(score, 100),
-    reasons,
-  };
+  return { score: Math.min(score, 100), reasons };
 }
-
 // ============================================
 // Evaluate pair
 // ============================================
@@ -231,6 +200,10 @@ function evaluatePair(pairSnapshots, now) {
     return reject("INVALID_SNAPSHOT_GAP");
   }
 
+  if (gapSeconds > CONFIG.MAX_SNAPSHOT_GAP_MINUTES * 60) {
+    return reject("SNAPSHOT_GAP_TOO_LARGE");
+  }
+
   const currentPrice = toNumber(current.price_usd);
   const previousPrice = toNumber(previous.price_usd);
   const liquidity = toNumber(current.liquidity_usd);
@@ -266,6 +239,15 @@ function evaluatePair(pairSnapshots, now) {
 
   const priceChangePct = (currentPrice / previousPrice - 1) * 100;
 
+  // Reject corrupted/stale price jumps instead of turning them into pump signals.
+  if (
+    !Number.isFinite(priceChangePct) ||
+    priceChangePct > CONFIG.MAX_PRICE_CHANGE_PCT ||
+    priceChangePct < -50
+  ) {
+    return reject("PRICE_OUTLIER");
+  }
+
   const volumeSurgeRatio =
     previousVolume !== null && previousVolume > 0
       ? volume / previousVolume
@@ -286,12 +268,16 @@ function evaluatePair(pairSnapshots, now) {
 
   const { score, reasons } = calculateScore(metrics);
 
+  const totalTradesForSignal = buys + sells;
   const isSignal =
     score >= CONFIG.SIGNAL_SCORE_THRESHOLD &&
-    priceChangePct >= CONFIG.MIN_PRICE_CHANGE_PCT &&
+    priceChangePct >= CONFIG.MIN_EARLY_PRICE_CHANGE_PCT &&
+    priceChangePct <= CONFIG.MAX_EARLY_PRICE_CHANGE_PCT &&
     volumeSurgeRatio !== null &&
-    volumeSurgeRatio >= CONFIG.MIN_VOLUME_SURGE &&
-    liquidity >= CONFIG.MIN_LIQUIDITY_USD;
+    volumeSurgeRatio >= 2 &&
+    buyPressurePct >= 65 &&
+    totalTradesForSignal >= 10 &&
+    liquidity >= 10_000;
 
   return {
     eligible: true,
