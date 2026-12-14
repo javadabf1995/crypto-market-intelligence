@@ -333,7 +333,13 @@ async function main() {
 
   console.log(`Slippage per side: ${(SLIPPAGE_PER_SIDE * 100).toFixed(3)}%`);
 
-  const allInstruments = await loadEnabledMarketInstruments();\n  const instruments = REQUESTED_KEYS.size\n    ? allInstruments.filter((item) => REQUESTED_KEYS.has(item.instrument_key))\n    : allInstruments;\n  if (REQUESTED_KEYS.size && instruments.length !== REQUESTED_KEYS.size) {\n    throw new Error("One or more requested walk-forward instruments are missing or disabled.");\n  }
+  const allInstruments = await loadEnabledMarketInstruments();
+  const instruments = REQUESTED_KEYS.size
+    ? allInstruments.filter((item) => REQUESTED_KEYS.has(item.instrument_key))
+    : allInstruments;
+  if (REQUESTED_KEYS.size && instruments.length !== REQUESTED_KEYS.size) {
+    throw new Error("One or more requested walk-forward instruments are missing or disabled.");
+  }
 
   if (!instruments.length) {
     console.log("No enabled instruments.");
