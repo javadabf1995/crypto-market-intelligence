@@ -68,6 +68,7 @@ jobs:
       - name: Sync configured instruments
         run: node --input-type=module -e "import { syncConfiguredInstruments } from './src/market/universe.js'; console.log(await syncConfiguredInstruments())"
       - name: Backfill pilot history
+        if: github.event_name == 'workflow_dispatch'
         run: npm run market:backfill
       - name: Collect pilot candles
         run: npm run market:collect
