@@ -38,7 +38,7 @@ jobs:
       - run: npm test
 
   dex-scanner:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && (github.event.schedule == '*/15 * * * *' || github.event.schedule == '10 0 * * *'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && (github.event.schedule == '*/5 * * * *' || github.event.schedule == '10 0 * * *'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
