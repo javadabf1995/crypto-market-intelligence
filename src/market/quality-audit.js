@@ -47,7 +47,7 @@ async function main() {
   const since = new Date(Date.now() - LOOKBACK_DAYS * 86400000).toISOString();
   const { error: runError } = await supabase.from("market_quality_runs")
     .insert({ run_id: runId, started_at: startedAt, status: "running",
-      metadata: { scope: requested, lookback_days: LOOKBACK_DAYS, mode: "scoped_incremental" } });
+      metadata: { scope: requested, market_types: [...marketTypes], lookback_days: LOOKBACK_DAYS, mode: "scoped_incremental" } });
   if (runError) throw new Error(runError.message);
 
   let candlesChecked = 0;
@@ -118,7 +118,7 @@ async function main() {
   } catch (error) {
     await supabase.from("market_quality_runs").update({
       completed_at: new Date().toISOString(), status: "failed",
-      metadata: { scope: requested, error: error.message }
+      metadata: { scope: requested, market_types: [...marketTypes], error: error.message }
     }).eq("run_id", runId);
     throw error;
   }
