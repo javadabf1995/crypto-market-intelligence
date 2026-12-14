@@ -4,6 +4,8 @@ import { supabase } from "../supabase.js";
 
 const requested = (process.env.MARKET_INSTRUMENT_KEYS || "")
   .split(",").map((value) => value.trim()).filter(Boolean);
+const marketTypes = new Set((process.env.MARKET_MARKET_TYPES || "")
+  .split(",").map((value) => value.trim()).filter(Boolean));
 const PAGE = 1000;
 const LOOKBACK_DAYS = Number(process.env.MARKET_QUALITY_LOOKBACK_DAYS || 30);
 
@@ -33,14 +35,20 @@ async function loadCandles(instrument, since) {
 }
 
 async function main() {
-  if (!requested.length) throw new Error("Set MARKET_INSTRUMENT_KEYS to scope the quality audit.");
-  const { data: instruments, error: instrumentError } = await supabase.from("market_instruments")
-    .select("instrument_key,asset_class,provider,timeframe")
-    .in("instrument_key", requested).eq("enabled", true);
-  if (instrumentError) throw new Error(instrumentError.message);
-  if ((instruments || []).length !== new Set(requested).size) {
-    throw new Error("One or more requested instruments are missing or disabled.");
+  if (!requested.length && !marketTypes.size) {
+    throw new Error("Set MARKET_INSTRUMENT_KEYS or MARKET_MARKET_TYPES to scope the quality audit.");
   }
+  let instrumentQuery = supabase.from("market_instruments")
+    .select("instrument_key,asset_class,provider,timeframe,market_type")
+    .eq("enabled", true);
+  if (requested.length) instrumentQuery = instrumentQuery.in("instrument_key", requested);
+  if (marketTypes.size) instrumentQuery = instrumentQuery.in("market_type", [...marketTypes]);
+  const { data: instruments, error: instrumentError } = await instrumentQuery.order("instrument_key");
+  if (instrumentError) throw new Error(instrumentError.message);
+  if (requested.length && (instruments || []).length !== new Set(requested).size) {
+    throw new Error("One or more requested instruments are missing, disabled, or outside MARKET_MARKET_TYPES.");
+  }
+  if (!instruments?.length) throw new Error("No enabled instruments matched the quality audit scope.");
 
   const runId = randomUUID();
   const startedAt = new Date().toISOString();
