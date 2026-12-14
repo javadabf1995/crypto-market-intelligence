@@ -86,6 +86,9 @@ jobs:
         run: npm run signal:monitor:once
 
   toobit-futures:
+    concurrency:
+      group: toobit-futures-market-data
+      cancel-in-progress: false
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && (github.event.schedule == '*/5 * * * *' || github.event.schedule == '10 0 * * *'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
