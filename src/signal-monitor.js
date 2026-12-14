@@ -449,6 +449,15 @@ async function monitorCycle() {
 
 async function main() {
   const runOnce = process.argv.includes("--once");
+  const durationArg = process.argv.find((arg) => arg.startsWith("--duration-minutes="));
+  const durationMinutes = durationArg
+    ? Number(durationArg.split("=")[1])
+    : null;
+  const deadline =
+    Number.isFinite(durationMinutes) && durationMinutes > 0
+      ? Date.now() + durationMinutes * 60_000
+      : null;
+
   console.log("================================");
   console.log("Crypto Pump Scanner - Signal Monitor");
   console.log("================================");
@@ -479,11 +488,18 @@ async function main() {
       break;
     }
 
+    if (deadline && Date.now() >= deadline) {
+      console.log(`\nMonitoring window completed (${durationMinutes} minutes).`);
+      break;
+    }
+
+    const remainingMs = deadline ? Math.max(0, deadline - Date.now()) : CONFIG.POLL_INTERVAL_MS;
+    const sleepMs = Math.min(CONFIG.POLL_INTERVAL_MS, remainingMs);
     console.log(
-      `\nNext monitoring cycle in ${CONFIG.POLL_INTERVAL_MS / 1000} seconds...`,
+      `\nNext monitoring cycle in ${Math.round(sleepMs / 1000)} seconds...`,
     );
 
-    await sleep(CONFIG.POLL_INTERVAL_MS);
+    if (sleepMs > 0) await sleep(sleepMs);
   }
 }
 
