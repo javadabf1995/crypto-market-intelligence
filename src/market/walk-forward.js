@@ -4,7 +4,7 @@ import { loadEnabledMarketInstruments } from "./universe.js";
 import { evaluateCandles } from "./services/signals.js";
 import { buildHigherTimeframeSeries, higherTimeframesAt } from "./services/multi-timeframe.js";
 
-const PAGE = 1000;
+const PAGE = 1000;\nconst REQUESTED_KEYS = new Set((process.env.MARKET_INSTRUMENT_KEYS || "").split(",").map((x) => x.trim()).filter(Boolean));
 
 const WARMUP_DAYS = 14;
 const TEST_DAYS = 7;
@@ -222,7 +222,7 @@ async function analyzeInstrument(instrument) {
     // Ignore warm-up period and signals outside test windows.
     if (!fold) continue;
 
-    const history = candles.slice(0, i + 1);
+    const history = candles.slice(Math.max(0, i - 499), i + 1);
 
     const result = evaluateCandles(instrument, history, { higherTimeframes: higherTimeframesAt(higherSeries, candles[i].candle_close_at) });
 
@@ -332,7 +332,7 @@ async function main() {
 
   console.log(`Slippage per side: ${(SLIPPAGE_PER_SIDE * 100).toFixed(3)}%`);
 
-  const instruments = await loadEnabledMarketInstruments();
+  const allInstruments = await loadEnabledMarketInstruments();\n  const instruments = REQUESTED_KEYS.size\n    ? allInstruments.filter((item) => REQUESTED_KEYS.has(item.instrument_key))\n    : allInstruments;\n  if (REQUESTED_KEYS.size && instruments.length !== REQUESTED_KEYS.size) {\n    throw new Error("One or more requested walk-forward instruments are missing or disabled.");\n  }
 
   if (!instruments.length) {
     console.log("No enabled instruments.");
