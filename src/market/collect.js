@@ -8,7 +8,7 @@ import {loadEnabledMarketInstruments} from "./universe.js";
 import {fetchInstrumentCandles} from "./providers/index.js";
 import {deduplicateCandles,validateCandle,timeframeMinutes} from "./services/normalize.js";
 const LOOKBACK=Number(process.env.MARKET_CANDLE_LOOKBACK||500),INCREMENTAL_LIMIT=Number(process.env.MARKET_INCREMENTAL_LIMIT||100);
-const DELAY=Number(process.env.MARKET_REQUEST_DELAY_MS||300),CONCURRENCY=Math.max(1,Math.min(Number(process.env.MARKET_CONCURRENCY||4),5));
+const DELAY=Number(process.env.MARKET_REQUEST_DELAY_MS||300),CONCURRENCY=Math.max(1,Math.min(Number(process.env.MARKET_CONCURRENCY||4),10));
 const RETRIES=4,BATCH=500,REPORT_BATCH=250,PENDING=fileURLToPath(new URL("../../data/market-collect-pending.json",import.meta.url));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function retryable(e){return /fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|timeout|UND_ERR|HTTP 408|HTTP 425|HTTP 429|HTTP 5\d\d/i.test(`${e?.message||""} ${e?.cause?.message||""}`);}
