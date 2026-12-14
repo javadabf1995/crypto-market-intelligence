@@ -10,16 +10,17 @@ async function fetchCandles(instrument){const rows=[];let offset=0;while(rows.le
 async function main(){
  const allowed=new Set((process.env.MARKET_ASSET_CLASSES||"").split(",").map(x=>x.trim()).filter(Boolean));
  const requested=(process.env.MARKET_INSTRUMENT_KEYS||"").split(",").map(x=>x.trim()).filter(Boolean);
+ const marketTypes=new Set((process.env.MARKET_MARKET_TYPES||"").split(",").map(x=>x.trim()).filter(Boolean));
  const all=await loadEnabledMarketInstruments();
  const eligible=all.filter(x=>(!allowed.size||allowed.has(x.asset_class))&&(!marketTypes.size||marketTypes.has(x.market_type)));
  const instruments=requested.length?eligible.filter(x=>requested.includes(x.instrument_key)):eligible;
- if(requested.length&&instruments.length!==new Set(requested).size)throw new Error("Some requested scan instruments were not found, are disabled, or do not match MARKET_ASSET_CLASSES.");
+ if(requested.length&&instruments.length!==new Set(requested).size)throw new Error("Some requested scan instruments were not found, are disabled, or do not match MARKET_ASSET_CLASSES/MARKET_MARKET_TYPES.");
  const scanId=randomUUID(),started=new Date().toISOString();
  const{error:insertError}=await supabase.from("market_scan_runs").insert({scan_id:scanId,started_at:started,status:"running",instruments_seen:instruments.length,metadata:{requested_instrument_keys:requested.length?requested:null,market_types:marketTypes.size?[...marketTypes]:null}});if(insertError)throw new Error(insertError.message);
  let evaluated=0,signals=0,errors=0;const messages=[];
  console.log("MULTI-ASSET SCAN",scanId,"instruments",instruments.length,"filtered",requested.length>0);
  for(const instrument of instruments){try{const candles=await fetchCandles(instrument),higherSeries=buildHigherTimeframeSeries(instrument,candles),result=evaluateCandles(instrument,candles,{higherTimeframes:higherTimeframesAt(higherSeries,candles.at(-1)?.candle_close_at)});if(!result.eligible){console.log("SKIP",instrument.instrument_key,result.reason);continue;}const r=result.result,{error}=await supabase.from("market_signal_evaluations").upsert({scan_id:scanId,evaluated_at:new Date().toISOString(),...r},{onConflict:"instrument_key,timeframe,candle_open_at"});if(error)throw new Error(error.message);evaluated++;if(r.is_signal)signals++;console.log(r.is_signal?"SIGNAL":r.signal_stage,instrument.instrument_key,"score",r.score,"stage",r.signal_stage,"mtf",r.mtf_alignment);}catch(e){errors++;messages.push(`${instrument.instrument_key}: ${e.message}`);console.error("ERROR",instrument.instrument_key,e.message);}}
- const{error:updateError}=await supabase.from("market_scan_runs").update({completed_at:new Date().toISOString(),status:errors===instruments.length?"failed":"success",instruments_evaluated:evaluated,signals_found:signals,errors_count:errors,error_message:messages.slice(0,20).join(" | ").slice(0,4000)||null,metadata:{history_limit:HISTORY,requested_instrument_keys:requested.length?requested:null}}).eq("scan_id",scanId);if(updateError)throw new Error(updateError.message);
+ const{error:updateError}=await supabase.from("market_scan_runs").update({completed_at:new Date().toISOString(),status:errors===instruments.length?"failed":"success",instruments_evaluated:evaluated,signals_found:signals,errors_count:errors,error_message:messages.slice(0,20).join(" | ").slice(0,4000)||null,metadata:{history_limit:HISTORY,requested_instrument_keys:requested.length?requested:null,market_types:marketTypes.size?[...marketTypes]:null}}).eq("scan_id",scanId);if(updateError)throw new Error(updateError.message);
  const{data:outcomes,error:outcomeError}=await supabase.rpc("update_market_signal_outcomes");if(outcomeError)console.warn("Outcome update deferred:",outcomeError.message);
  console.log("DONE",scanId,"evaluated",evaluated,"signals",signals,"errors",errors,"outcomes",Array.isArray(outcomes)?outcomes[0]:outcomes);
 }
