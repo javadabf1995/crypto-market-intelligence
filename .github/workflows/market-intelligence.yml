@@ -60,6 +60,8 @@ jobs:
         run: npm run collect:all
       - name: Evaluate DEX signals
         run: npm run signal:scan
+      - name: Capture immediate DEX signal checkpoints
+        run: node src/signal-monitor.js --duration-minutes=3
 
   dex-signal-monitor:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *')
