@@ -8,6 +8,7 @@ const marketTypes = new Set((process.env.MARKET_MARKET_TYPES || "")
   .split(",").map((value) => value.trim()).filter(Boolean));
 const PAGE = 1000;
 const LOOKBACK_DAYS = Number(process.env.MARKET_QUALITY_LOOKBACK_DAYS || 30);
+const CONCURRENCY = Math.max(1, Math.min(Number(process.env.MARKET_QUALITY_CONCURRENCY || 10), 20));
 
 function timeframeMinutes(value) {
   const match = /^(\d+)(m|min|h|d)$/.exec(String(value || ""));
@@ -61,7 +62,12 @@ async function main() {
   let candlesChecked = 0;
   let issueCount = 0;
   try {
-    for (const instrument of instruments) {
+    let nextInstrument = 0;
+    const workers = Array.from({ length: Math.min(CONCURRENCY, instruments.length) }, async () => {
+      while (true) {
+        const index = nextInstrument++;
+        if (index >= instruments.length) return;
+        const instrument = instruments[index];
       const candles = await loadCandles(instrument, since);
       candlesChecked += candles.length;
       const interval = timeframeMinutes(instrument.timeframe);
@@ -115,13 +121,15 @@ async function main() {
       }
       console.log("QUALITY", instrument.instrument_key, "bars", candles.length,
         "gaps", gapCount, "age_min", ageMinutes == null ? "n/a" : ageMinutes.toFixed(1), "status", status);
-    }
+      }
+    });
+    await Promise.all(workers);
     const { error: finishError } = await supabase.from("market_quality_runs").update({
       completed_at: new Date().toISOString(), status: "success",
       instruments_checked: instruments.length, candles_checked: candlesChecked, issues_count: issueCount
     }).eq("run_id", runId);
     if (finishError) throw new Error(finishError.message);
-    console.log("QUALITY AUDIT COMPLETED", runId, "instruments", instruments.length,
+    console.log("QUALITY AUDIT COMPLETED", runId, "instruments", instruments.length, "concurrency", CONCURRENCY,
       "candles", candlesChecked, "issues", issueCount);
   } catch (error) {
     await supabase.from("market_quality_runs").update({
