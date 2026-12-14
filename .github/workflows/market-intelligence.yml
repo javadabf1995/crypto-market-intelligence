@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '*/15 * * * *'
   workflow_dispatch:
     inputs:
       instrument_keys:
@@ -27,7 +29,7 @@ jobs:
       - run: npm test
 
   pilot:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -35,14 +37,14 @@ jobs:
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
       ENABLE_TWELVEDATA_MARKETS: ${{ vars.ENABLE_TWELVEDATA_MARKETS || 'false' }}
-      MARKET_INSTRUMENT_KEYS: ${{ inputs.instrument_keys }}
+      MARKET_INSTRUMENT_KEYS: ${{ inputs.instrument_keys || 'TOOBIT:BTCUSDT,TOOBIT:ETHUSDT,TwelveData:BTC/USD,TwelveData:ETH/USD' }}
       MARKET_RETRY_FAILED_ONLY: "false"
       MARKET_CONCURRENCY: "1"
       MARKET_REQUEST_DELAY_MS: "1000"
       MARKET_CANDLE_LOOKBACK: "500"
       MARKET_INCREMENTAL_LIMIT: "100"
       MARKET_SCAN_HISTORY: "3000"
-      MARKET_BACKFILL_DAYS: "20"
+      MARKET_BACKFILL_DAYS: "1"
       MARKET_BACKFILL_CONCURRENCY: "1"
       MARKET_QUALITY_LOOKBACK_DAYS: "30"
     steps:
