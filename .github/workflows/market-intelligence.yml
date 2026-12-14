@@ -85,6 +85,42 @@ jobs:
       - name: Monitor active DEX signals
         run: npm run signal:monitor:once
 
+  toobit-futures:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && (github.event.schedule == '*/5 * * * *' || github.event.schedule == '10 0 * * *'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      MARKET_MARKET_TYPES: "futures"
+      MARKET_RETRY_FAILED_ONLY: "false"
+      MARKET_CONCURRENCY: "4"
+      MARKET_REQUEST_DELAY_MS: "300"
+      MARKET_CANDLE_LOOKBACK: "500"
+      MARKET_INCREMENTAL_LIMIT: "100"
+      MARKET_SCAN_HISTORY: "500"
+      MARKET_QUALITY_LOOKBACK_DAYS: "7"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Validate required secrets
+        run: |
+          test -n "$SUPABASE_URL" || { echo "Missing SUPABASE_URL repository secret"; exit 1; }
+          test -n "$SUPABASE_SECRET_KEY" || { echo "Missing SUPABASE_SECRET_KEY repository secret"; exit 1; }
+      - name: Install dependencies
+        run: npm ci
+      - name: Sync Toobit spot and futures universe
+        run: npm run market:universe:sync
+      - name: Collect Toobit USDT-M futures candles
+        run: npm run market:collect
+      - name: Audit Toobit futures candle quality
+        run: npm run market:quality
+      - name: Evaluate Toobit futures signals
+        run: npm run market:scan
+
   pilot:
     if: (github.event_name == 'workflow_dispatch' && inputs.run_pilot == true) || (github.event_name == 'schedule' && (github.event.schedule == '*/15 * * * *' || github.event.schedule == '10 0 * * *'))
     runs-on: ubuntu-latest
