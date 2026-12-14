@@ -7,7 +7,7 @@ import { buildHigherTimeframeSeries, higherTimeframesAt } from "./services/multi
 const PAGE = 1000;
 const REQUESTED_KEYS = new Set((process.env.MARKET_INSTRUMENT_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean));
 
-const WARMUP_DAYS = 14;
+const WARMUP_DAYS = Number(process.env.MARKET_WALK_FORWARD_WARMUP_DAYS || 7);
 const TEST_DAYS = 7;
 
 const HORIZONS = [
