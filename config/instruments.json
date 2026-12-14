@@ -28,6 +28,32 @@
       "notes": "Public Binance Spot candles; ETH/USDT is a USD proxy."
     },
     {
+      "instrument_key": "TwelveData:BTC/USD",
+      "asset_class": "crypto",
+      "symbol": "BTC/USD",
+      "base_asset": "BTC",
+      "quote_asset": "USD",
+      "provider": "twelvedata",
+      "market_type": "spot_crypto",
+      "timeframe": "5min",
+      "enabled": true,
+      "quote_currency": "USD",
+      "notes": "Twelve Data digital currency BTC/USD pilot; requires API key and enable flag."
+    },
+    {
+      "instrument_key": "TwelveData:ETH/USD",
+      "asset_class": "crypto",
+      "symbol": "ETH/USD",
+      "base_asset": "ETH",
+      "quote_asset": "USD",
+      "provider": "twelvedata",
+      "market_type": "spot_crypto",
+      "timeframe": "5min",
+      "enabled": true,
+      "quote_currency": "USD",
+      "notes": "Twelve Data digital currency ETH/USD pilot; requires API key and enable flag."
+    },
+    {
       "instrument_key": "TwelveData:EUR/USD",
       "asset_class": "forex",
       "symbol": "EUR/USD",
