@@ -22,7 +22,8 @@
     "market:outcomes": "node src/market/outcomes.js",
     "test": "node --test",
     "signal:monitor:once": "node src/signal-monitor.js --once",
-    "market:cycle": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/run-market-cycle.ps1"
+    "market:cycle": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/run-market-cycle.ps1",
+    "market:derivatives": "node --env-file-if-exists=.env --use-env-proxy src/market/derivatives-collect.js"
   },
   "dependencies": {
     "@solana/web3.js": "^3.1.1",
