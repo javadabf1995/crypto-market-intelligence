@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeToobitSpotSymbols } from "../src/market/services/toobit-normalize.js";
+import { normalizeToobitSpotSymbols, normalizeToobitFuturesContracts } from "../src/market/services/toobit-normalize.js";
 import { normalizeToobitKline } from "../src/market/providers/toobit.js";
 
 test("Toobit universe includes only tradable spot symbols for allowed quote assets", () => {
@@ -41,4 +41,22 @@ test("Toobit kline normalization calculates close time instead of reading deprec
   assert.equal(candle.trade_count, 9);
   assert.equal(candle.is_closed, true);
   assert.equal(Date.parse(candle.candle_close_at), openTime + 300_000 - 1);
+});
+
+test("Toobit futures universe includes only active linear USDT contracts", () => {
+  const result = normalizeToobitFuturesContracts({
+    contracts: [
+      { symbol: "AAA-SWAP-USDT", status: "TRADING", underlying: "AAA", quoteAsset: "USDT", inverse: false, contractMultiplier: "0.1" },
+      { symbol: "BBB-SWAP-USDT", status: "OFFLINE", underlying: "BBB", quoteAsset: "USDT", inverse: false },
+      { symbol: "CCC-SWAP", status: "TRADING", underlying: "CCC", quoteAsset: "USDT", inverse: true },
+      { symbol: "DDD-SWAP-USDC", status: "TRADING", underlying: "DDD", quoteAsset: "USDC", inverse: false },
+    ],
+  }, ["USDT"]);
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0].instrument_key, "TOOBIT:FUTURES:AAA-SWAP-USDT");
+  assert.equal(result[0].symbol, "AAA-SWAP-USDT");
+  assert.equal(result[0].base_asset, "AAA");
+  assert.equal(result[0].market_type, "futures");
+  assert.equal(result[0].metadata.contract_multiplier, "0.1");
 });
