@@ -120,6 +120,8 @@ jobs:
         run: npm run market:universe:sync
       - name: Collect Toobit USDT-M futures candles
         run: npm run market:collect
+      - name: Collect Toobit funding, mark price, open interest and long-short ratio
+        run: npm run market:derivatives
       - name: Audit Toobit futures candle quality
         run: npm run market:quality
       - name: Evaluate Toobit futures signals
