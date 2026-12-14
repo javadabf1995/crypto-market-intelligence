@@ -10,7 +10,7 @@ const CONFIG = {
 
   PAGE_SIZE: 500,
 
-  MAX_MONITOR_AGE_MINUTES: 70,
+  MAX_MONITOR_AGE_MINUTES: 1450,
   INITIAL_DEADLINE_MINUTES: 1.5,
 };
 
@@ -20,6 +20,11 @@ const CHECKPOINTS = [
   { key: "15m", minute: 15, deadline: 17 },
   { key: "30m", minute: 30, deadline: 32 },
   { key: "60m", minute: 60, deadline: 65 },
+  { key: "120m", minute: 120, deadline: 130 },
+  { key: "240m", minute: 240, deadline: 250 },
+  { key: "480m", minute: 480, deadline: 490 },
+  { key: "720m", minute: 720, deadline: 730 },
+  { key: "1440m", minute: 1440, deadline: 1450 },
 ];
 
 // Process-level caches
@@ -471,7 +476,7 @@ async function main() {
   console.log(`Initial deadline: ${CONFIG.INITIAL_DEADLINE_MINUTES} minutes`);
 
   console.log("Checkpoints:");
-  console.log("Initial, 1m, 5m, 15m, 30m, 60m");
+  console.log("Initial, 1m, 5m, 15m, 30m, 1h, 2h, 4h, 8h, 12h, 24h");
 
   console.log("Mode: CONTINUOUS");
   console.log("Completed signals will be excluded from future cycles.");
