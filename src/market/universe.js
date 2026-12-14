@@ -14,7 +14,7 @@ async function syncToobitMarketType(items, marketType) {
  const{data:old,error}=await supabase.from("market_instruments").select("instrument_key")
   .eq("provider","toobit").eq("market_type",marketType).eq("enabled",true);
  if(error) throw new Error(error.message);
- const stale=(old||[]).map(x=>x.instrument_key).filter(x=>!keys.has(x.instrument_key));
+ const stale=(old||[]).map(x=>x.instrument_key).filter(x=>!keys.has(x));
  for(let i=0;i<stale.length;i+=250){
   const{error:e}=await supabase.from("market_instruments").update({enabled:false}).in("instrument_key",stale.slice(i,i+250));
   if(e) throw new Error(e.message);
