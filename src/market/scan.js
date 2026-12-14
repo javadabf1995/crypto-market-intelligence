@@ -7,7 +7,38 @@ import {buildHigherTimeframeSeries,higherTimeframesAt} from "./services/multi-ti
 const HISTORY=Number(process.env.MARKET_SCAN_HISTORY||2000),PAGE=500;
 async function fetchCandles(instrument){const rows=[];let offset=0;while(rows.length<HISTORY){const take=Math.min(PAGE,HISTORY-rows.length);const{data,error}=await supabase.from("market_candles").select("instrument_key,timeframe,candle_open_at,candle_close_at,open,high,low,close,volume,is_closed").eq("instrument_key",instrument.instrument_key).eq("timeframe",instrument.timeframe).eq("is_closed",true).order("candle_open_at",{ascending:false}).range(offset,offset+take-1);if(error)throw new Error(error.message);rows.push(...(data||[]));if(!data||data.length<take)break;offset+=take;}return rows.sort((a,b)=>Date.parse(a.candle_open_at)-Date.parse(b.candle_open_at));}
 
+async function loadLatestDerivativesSnapshots() {
+ const since = new Date(Date.now() - 30 * 60_000).toISOString();
+ const { data, error } = await supabase.from("market_derivatives_snapshots")
+  .select("instrument_key,observed_at,mark_price,funding_rate,open_interest,long_short_ratio,long_account,short_account,price_change_24h_pct,quote_volume_24h,trade_count_24h")
+  .gte("observed_at", since).order("observed_at", { ascending: false }).limit(10000);
+ if (error) throw new Error("Derivatives feature query failed: " + error.message);
+ const grouped = new Map();
+ for (const row of data || []) {
+  const list = grouped.get(row.instrument_key) || [];
+  if (list.length < 2) list.push(row);
+  grouped.set(row.instrument_key, list);
+ }
+ const latest = new Map();
+ for (const [key, list] of grouped) {
+  const current = list[0], previous = list[1];
+  const oi = Number(current.open_interest), priorOi = Number(previous?.open_interest);
+  latest.set(key, {
+   observed_at: current.observed_at, mark_price: current.mark_price,
+   funding_rate: current.funding_rate, open_interest: current.open_interest,
+   open_interest_change_pct: Number.isFinite(oi) && Number.isFinite(priorOi) && priorOi > 0
+    ? Number(((oi / priorOi - 1) * 100).toFixed(4)) : null,
+   long_short_ratio: current.long_short_ratio, long_account: current.long_account,
+   short_account: current.short_account, price_change_24h_pct: current.price_change_24h_pct,
+   quote_volume_24h: current.quote_volume_24h, trade_count_24h: current.trade_count_24h,
+  });
+ }
+ return latest;
+}
+
 async function main(){
+ const derivatives = await loadLatestDerivativesSnapshots();
+ console.log("DERIVATIVES FEATURES LOADED", derivatives.size);
  const allowed=new Set((process.env.MARKET_ASSET_CLASSES||"").split(",").map(x=>x.trim()).filter(Boolean));
  const requested=(process.env.MARKET_INSTRUMENT_KEYS||"").split(",").map(x=>x.trim()).filter(Boolean);
  const marketTypes=new Set((process.env.MARKET_MARKET_TYPES||"").split(",").map(x=>x.trim()).filter(Boolean));
@@ -19,7 +50,7 @@ async function main(){
  const{error:insertError}=await supabase.from("market_scan_runs").insert({scan_id:scanId,started_at:started,status:"running",instruments_seen:instruments.length,metadata:{requested_instrument_keys:requested.length?requested:null,market_types:marketTypes.size?[...marketTypes]:null}});if(insertError)throw new Error(insertError.message);
  let evaluated=0,signals=0,errors=0;const messages=[];
  console.log("MULTI-ASSET SCAN",scanId,"instruments",instruments.length,"filtered",requested.length>0);
- for(const instrument of instruments){try{const candles=await fetchCandles(instrument),higherSeries=buildHigherTimeframeSeries(instrument,candles),result=evaluateCandles(instrument,candles,{higherTimeframes:higherTimeframesAt(higherSeries,candles.at(-1)?.candle_close_at)});if(!result.eligible){console.log("SKIP",instrument.instrument_key,result.reason);continue;}const r=result.result,{error}=await supabase.from("market_signal_evaluations").upsert({scan_id:scanId,evaluated_at:new Date().toISOString(),...r},{onConflict:"instrument_key,timeframe,candle_open_at"});if(error)throw new Error(error.message);evaluated++;if(r.is_signal)signals++;console.log(r.is_signal?"SIGNAL":r.signal_stage,instrument.instrument_key,"score",r.score,"stage",r.signal_stage,"mtf",r.mtf_alignment);}catch(e){errors++;messages.push(`${instrument.instrument_key}: ${e.message}`);console.error("ERROR",instrument.instrument_key,e.message);}}
+ for(const instrument of instruments){try{const candles=await fetchCandles(instrument),higherSeries=buildHigherTimeframeSeries(instrument,candles),result=evaluateCandles(instrument,candles,{higherTimeframes:higherTimeframesAt(higherSeries,candles.at(-1)?.candle_close_at)});if(!result.eligible){console.log("SKIP",instrument.instrument_key,result.reason);continue;}const r=result.result,derivative=derivatives.get(instrument.instrument_key)||null;if(derivative&&Date.now()-Date.parse(derivative.observed_at)>20*60_000)derivative.stale=true;r.features={...r.features,derivatives:derivative};const{error}=await supabase.from("market_signal_evaluations").upsert({scan_id:scanId,evaluated_at:new Date().toISOString(),...r},{onConflict:"instrument_key,timeframe,candle_open_at"});if(error)throw new Error(error.message);evaluated++;if(r.is_signal)signals++;console.log(r.is_signal?"SIGNAL":r.signal_stage,instrument.instrument_key,"score",r.score,"stage",r.signal_stage,"mtf",r.mtf_alignment);}catch(e){errors++;messages.push(`${instrument.instrument_key}: ${e.message}`);console.error("ERROR",instrument.instrument_key,e.message);}}
  const{error:updateError}=await supabase.from("market_scan_runs").update({completed_at:new Date().toISOString(),status:errors===instruments.length?"failed":"success",instruments_evaluated:evaluated,signals_found:signals,errors_count:errors,error_message:messages.slice(0,20).join(" | ").slice(0,4000)||null,metadata:{history_limit:HISTORY,requested_instrument_keys:requested.length?requested:null,market_types:marketTypes.size?[...marketTypes]:null}}).eq("scan_id",scanId);if(updateError)throw new Error(updateError.message);
  const{data:outcomes,error:outcomeError}=await supabase.rpc("update_market_signal_outcomes");if(outcomeError)console.warn("Outcome update deferred:",outcomeError.message);
  console.log("DONE",scanId,"evaluated",evaluated,"signals",signals,"errors",errors,"outcomes",Array.isArray(outcomes)?outcomes[0]:outcomes);
