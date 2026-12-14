@@ -103,6 +103,7 @@ jobs:
       MARKET_INCREMENTAL_LIMIT: "100"
       MARKET_SCAN_HISTORY: "500"
       MARKET_QUALITY_LOOKBACK_DAYS: "7"
+      MARKET_QUALITY_CONCURRENCY: "10"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
