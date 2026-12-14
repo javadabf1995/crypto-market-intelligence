@@ -22,7 +22,7 @@ async function loadLatestDerivativesSnapshots() {
  const latest = new Map();
  for (const [key, list] of grouped) {
   const current = list[0], previous = list[1];
-  const oi = Number(current.open_interest), priorOi = Number(previous?.open_interest);
+  const oi = current.open_interest == null ? null : Number(current.open_interest), priorOi = previous?.open_interest == null ? null : Number(previous.open_interest);
   latest.set(key, {
    observed_at: current.observed_at, mark_price: current.mark_price,
    funding_rate: current.funding_rate, open_interest: current.open_interest,
