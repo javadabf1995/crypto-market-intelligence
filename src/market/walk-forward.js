@@ -346,10 +346,12 @@ async function main() {
     return;
   }
 
+  let failed = 0;
   for (const instrument of instruments) {
     try {
       await analyzeInstrument(instrument);
     } catch (error) {
+      failed++;
       console.error(`\n${instrument.instrument_key} failed:`, error.message);
     }
   }
@@ -359,6 +361,8 @@ async function main() {
   console.log("====================================");
 
   console.log("Historical simulation only. No real trades were executed.");
+  console.log("Instrument failures:", failed);
+  if (failed > 0) process.exitCode = 1;
 }
 
 main().catch((error) => {
