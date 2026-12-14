@@ -10,7 +10,7 @@ on:
       instrument_keys:
         description: "Comma-separated instrument keys for a safe pilot run"
         required: true
-        default: "TOOBIT:BTCUSDT,TOOBIT:ETHUSDT,TwelveData:BTC/USD,TwelveData:ETH/USD"
+        default: "TOOBIT:BTCUSDT,TOOBIT:ETHUSDT"
         type: string
 concurrency:
   group: market-intelligence-live
@@ -26,6 +26,8 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
+      - name: Validate pilot scripts
+        run: node --check src/market/quality-audit.js && node --check src/market/walk-forward.js
       - run: npm test
 
   pilot:
@@ -37,7 +39,7 @@ jobs:
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
       ENABLE_TWELVEDATA_MARKETS: ${{ vars.ENABLE_TWELVEDATA_MARKETS || 'false' }}
-      MARKET_INSTRUMENT_KEYS: ${{ inputs.instrument_keys || 'TOOBIT:BTCUSDT,TOOBIT:ETHUSDT,TwelveData:BTC/USD,TwelveData:ETH/USD' }}
+      MARKET_INSTRUMENT_KEYS: ${{ inputs.instrument_keys || 'TOOBIT:BTCUSDT,TOOBIT:ETHUSDT' }}
       MARKET_RETRY_FAILED_ONLY: "false"
       MARKET_CONCURRENCY: "1"
       MARKET_REQUEST_DELAY_MS: "1000"
@@ -47,6 +49,7 @@ jobs:
       MARKET_BACKFILL_DAYS: "1"
       MARKET_BACKFILL_CONCURRENCY: "1"
       MARKET_QUALITY_LOOKBACK_DAYS: "30"
+      MARKET_WALK_FORWARD_WARMUP_DAYS: "7"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
