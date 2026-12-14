@@ -37,12 +37,17 @@ async function main() {
     endpoint("/quote/v1/markPrice"),
     endpoint("/quote/v1/contract/ticker/24hr"),
   ]);
-  const funding = new Map(rowsOf(fundingBody).map((x) => [x.symbol, x]));
-  const marks = new Map(rowsOf(markBody).map((x) => [x.symbol, x]));
-  const tickers = rowsOf(tickerBody).filter((x) => bySymbol.has(x.symbol));
-  const tickerBySymbol = new Map(tickers.map((x) => [x.symbol, x]));
-  const turnover = (x) => num(x.quoteVolume, x.quote_volume, x.turnover) || 0;
-  const change = (x) => num(x.priceChangePercent, x.priceChangePct, x.price_change_percent) || 0;
+  const symbolOf = (x) => x?.symbol ?? x?.symbolId ?? x?.s ?? x?.si ?? null;
+  const funding = new Map(rowsOf(fundingBody).map((x) => [symbolOf(x), x]).filter(([symbol]) => symbol));
+  const marks = new Map(rowsOf(markBody).map((x) => [symbolOf(x), x]).filter(([symbol]) => symbol));
+  const tickers = rowsOf(tickerBody).filter((x) => bySymbol.has(symbolOf(x)));
+  const tickerBySymbol = new Map(tickers.map((x) => [symbolOf(x), x]));
+  const turnover = (x) => num(x.quoteVolume, x.quote_volume, x.turnover, x.qv) || 0;
+  // Toobit pcp is a decimal ratio (e.g. -0.0163 = -1.63%), not a percent number.
+  const change = (x) => {
+    const explicit = num(x.priceChangePercent, x.priceChangePct, x.price_change_percent);
+    return explicit ?? (num(x.pcp) === null ? 0 : num(x.pcp) * 100);
+  };
   const selected = new Set([
     ...[...tickers].sort((a,b) => turnover(b)-turnover(a)).slice(0,CANDIDATE_LIMIT).map(x=>x.symbol),
     ...[...tickers].sort((a,b) => Math.abs(change(b))-Math.abs(change(a))).slice(0,Math.ceil(CANDIDATE_LIMIT/2)).map(x=>x.symbol),
@@ -86,7 +91,7 @@ async function main() {
       open_interest:detail.open_interest??null,long_short_ratio:detail.long_short_ratio??null,
       long_account:detail.long_account??null,short_account:detail.short_account??null,
       price_change_24h_pct:change(ticker)||null,quote_volume_24h:turnover(ticker)||null,
-      trade_count_24h:num(ticker.count,ticker.tradeCount,ticker.trade_count),
+      trade_count_24h:num(ticker.count,ticker.tradeCount,ticker.trade_count,ticker.op),
       source_metadata:{selected_for_derivatives_detail:selected.has(contract.symbol),oi_error:detail.oi_error||null,ratio_error:detail.ratio_error||null},
     };
   });
