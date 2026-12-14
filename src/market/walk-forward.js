@@ -4,7 +4,8 @@ import { loadEnabledMarketInstruments } from "./universe.js";
 import { evaluateCandles } from "./services/signals.js";
 import { buildHigherTimeframeSeries, higherTimeframesAt } from "./services/multi-timeframe.js";
 
-const PAGE = 1000;\nconst REQUESTED_KEYS = new Set((process.env.MARKET_INSTRUMENT_KEYS || "").split(",").map((x) => x.trim()).filter(Boolean));
+const PAGE = 1000;
+const REQUESTED_KEYS = new Set((process.env.MARKET_INSTRUMENT_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean));
 
 const WARMUP_DAYS = 14;
 const TEST_DAYS = 7;
