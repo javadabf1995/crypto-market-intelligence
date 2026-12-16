@@ -22,6 +22,25 @@ async function endpoint(path, params = {}) {
   for (const [key, value] of Object.entries(params)) if (value != null) url.searchParams.set(key, String(value));
   return getJson(url);
 }
+async function endpointWithRetry(path, params, extract, label) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const body = await endpoint(path, params);
+      const value = extract(body);
+      if (value === null || value === undefined) throw new Error(label + " returned no usable data");
+      return value;
+    } catch (error) {
+      lastError = error;
+      const message = String(error?.message || error);
+      const status = Number(message.match(/HTTP (\\d{3})/)?.[1] || 0);
+      const retryable = !status || [408, 425, 429, 500, 502, 503, 504].includes(status);
+      if (!retryable || attempt === 3) break;
+      await sleep(300 * (2 ** attempt));
+    }
+  }
+  throw lastError || new Error(label + " failed");
+}
 async function loadContracts() {
   const { data, error } = await supabase.from("market_instruments")
     .select("instrument_key,symbol").eq("provider", "toobit")
@@ -84,13 +103,17 @@ async function main() {
       const symbol=symbols[cursor++];
       if(!symbol)return;
       const [oiResult,ratioResult]=await Promise.allSettled([
-        endpoint("/quote/v1/openInterest",{symbol}),
-        endpoint("/quote/v1/globalLongShortAccountRatio",{symbol,period:PERIOD,limit:1}),
+        endpointWithRetry("/quote/v1/openInterest",{symbol},body=>{
+          const row=rowsOf(body,"openInterestList")[0]||body?.openInterestList?.[0]||body;
+          return num(row?.size,row?.openInterest,row?.open_interest)===null?null:row;
+        },"open interest"),
+        endpointWithRetry("/quote/v1/globalLongShortAccountRatio",{symbol,period:PERIOD,limit:1},body=>{
+          const row=rowsOf(body)[0]||null;
+          return num(row?.longShortRatio,row?.long_short_ratio)===null?null:row;
+        },"long/short ratio"),
       ]);
-      const oiBody=oiResult.status==="fulfilled"?oiResult.value:null;
-      const ratioBody=ratioResult.status==="fulfilled"?ratioResult.value:null;
-      const oi=rowsOf(oiBody,"openInterestList")[0]||oiBody?.openInterestList?.[0]||oiBody;
-      const ratio=rowsOf(ratioBody)[0]||null;
+      const oi=oiResult.status==="fulfilled"?oiResult.value:null;
+      const ratio=ratioResult.status==="fulfilled"?ratioResult.value:null;
       const detail = {
         open_interest:num(oi?.size,oi?.openInterest,oi?.open_interest),
         long_short_ratio:num(ratio?.longShortRatio,ratio?.long_short_ratio),
@@ -144,7 +167,10 @@ async function main() {
     detailSucceeded:succeeded,detailFailed:failed,rotationSize,previouslyCovered:lastDetailAt.size,
     fundingAvailable:snapshots.filter(x=>x.funding_rate!==null).length,
     markPriceAvailable:snapshots.filter(x=>x.mark_price!==null).length,
-    tickerAvailable:snapshots.filter(x=>x.quote_volume_24h!==null).length,observedAt,
+    tickerAvailable:snapshots.filter(x=>x.quote_volume_24h!==null).length,
+    oiErrorSamples:[...new Set([...extra.values()].map(x=>x.oi_error).filter(Boolean))].slice(0,5),
+    ratioErrorSamples:[...new Set([...extra.values()].map(x=>x.ratio_error).filter(Boolean))].slice(0,5),
+    observedAt,
   });
 }
 main().catch(error=>{console.error("Toobit derivatives collection failed:",error.message);process.exitCode=1;});
