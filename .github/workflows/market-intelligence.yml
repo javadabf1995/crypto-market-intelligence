@@ -24,7 +24,6 @@ concurrency:
   cancel-in-progress: false
 jobs:
   test:
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +37,7 @@ jobs:
       - run: npm test
 
   dex-scanner:
+    needs: test
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && (github.event.schedule == '*/5 * * * *' || github.event.schedule == '10 0 * * *'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -64,6 +64,7 @@ jobs:
         run: node src/signal-monitor.js --duration-minutes=3
 
   dex-signal-monitor:
+    needs: test
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -86,6 +87,7 @@ jobs:
         run: npm run signal:monitor:once
 
   toobit-futures:
+    needs: test
     concurrency:
       group: toobit-futures-market-data
       cancel-in-progress: false
@@ -128,6 +130,7 @@ jobs:
         run: npm run market:scan
 
   pilot:
+    needs: test
     if: (github.event_name == 'workflow_dispatch' && inputs.run_pilot == true) || (github.event_name == 'schedule' && (github.event.schedule == '*/15 * * * *' || github.event.schedule == '10 0 * * *'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
