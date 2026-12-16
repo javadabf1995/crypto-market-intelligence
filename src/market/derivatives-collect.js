@@ -50,7 +50,7 @@ async function main() {
   };
   // Keep the high-activity/high-momentum contracts, while rotating through the
   // entire enabled universe so lower-volume contracts are not starved forever.
-  const eligibleSymbols = contracts.map((item) => item.symbol).filter((symbol) => tickerBySymbol.has(symbol));
+  const eligibleSymbols = contracts.map((item) => item.symbol);
   const rotationSize = Math.min(100, eligibleSymbols.length);
   // Read successful historical detail snapshots and prioritize contracts never
   // covered, then contracts whose last successful detail is oldest.
