@@ -106,6 +106,8 @@ jobs:
       MARKET_SCAN_HISTORY: "500"
       MARKET_QUALITY_LOOKBACK_DAYS: "7"
       MARKET_QUALITY_CONCURRENCY: "10"
+      TOOBIT_DERIVATIVES_ROTATION_SIZE: "250"
+      TOOBIT_DERIVATIVES_CONCURRENCY: "10"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
