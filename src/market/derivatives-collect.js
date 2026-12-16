@@ -52,11 +52,25 @@ async function main() {
   // entire enabled universe so lower-volume contracts are not starved forever.
   const eligibleSymbols = contracts.map((item) => item.symbol).filter((symbol) => tickerBySymbol.has(symbol));
   const rotationSize = Math.min(100, eligibleSymbols.length);
-  const rotationSlot = Math.floor(Date.now() / 300_000);
-  const rotationStart = eligibleSymbols.length ? (rotationSlot * rotationSize) % eligibleSymbols.length : 0;
-  const rotatingSymbols = Array.from({ length: rotationSize }, (_, i) =>
-    eligibleSymbols[(rotationStart + i) % eligibleSymbols.length]
-  );
+  // Read successful historical detail snapshots and prioritize contracts never
+  // covered, then contracts whose last successful detail is oldest.
+  const { data: detailHistory, error: detailHistoryError } = await supabase
+    .from("market_derivatives_snapshots")
+    .select("instrument_key,observed_at")
+    .not("open_interest", "is", null)
+    .not("long_short_ratio", "is", null)
+    .order("observed_at", { ascending: false })
+    .limit(10000);
+  if (detailHistoryError) throw new Error("Could not load derivatives coverage history: " + detailHistoryError.message);
+  const lastDetailAt = new Map();
+  for (const row of detailHistory || []) {
+    if (!lastDetailAt.has(row.instrument_key)) lastDetailAt.set(row.instrument_key, Date.parse(row.observed_at) || 0);
+  }
+  const rotatingSymbols = [...eligibleSymbols].sort((a, b) => {
+    const aKey = bySymbol.get(a)?.instrument_key, bKey = bySymbol.get(b)?.instrument_key;
+    const aTime = lastDetailAt.get(aKey) || 0, bTime = lastDetailAt.get(bKey) || 0;
+    return aTime - bTime || String(aKey).localeCompare(String(bKey));
+  }).slice(0, rotationSize);
   const selected = new Set([
     ...[...tickers].sort((a,b) => turnover(b)-turnover(a)).slice(0,CANDIDATE_LIMIT).map(symbolOf),
     ...[...tickers].sort((a,b) => Math.abs(change(b))-Math.abs(change(a))).slice(0,Math.ceil(CANDIDATE_LIMIT/2)).map(symbolOf),
@@ -113,7 +127,7 @@ async function main() {
   }
   console.log("TOOBIT DERIVATIVES SNAPSHOT",{
     contracts:contracts.length,saved,selectedForOpenInterestAndLongShort:selected.size,
-    detailSucceeded:succeeded,detailFailed:failed,rotationSize,rotationStart,rotationSlot,
+    detailSucceeded:succeeded,detailFailed:failed,rotationSize,previouslyCovered:lastDetailAt.size,
     fundingAvailable:snapshots.filter(x=>x.funding_rate!==null).length,
     markPriceAvailable:snapshots.filter(x=>x.mark_price!==null).length,
     tickerAvailable:snapshots.filter(x=>x.quote_volume_24h!==null).length,observedAt,
