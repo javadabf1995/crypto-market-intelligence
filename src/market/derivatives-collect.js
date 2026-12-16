@@ -5,7 +5,7 @@ import { getJson } from "./providers/http.js";
 const API = "https://api.toobit.com";
 const PERIOD = process.env.TOOBIT_LONG_SHORT_PERIOD || "5m";
 const CANDIDATE_LIMIT = Math.max(10, Math.min(Number(process.env.TOOBIT_DERIVATIVES_CANDIDATES || 50), 100));
-const CONCURRENCY = Math.max(1, Math.min(Number(process.env.TOOBIT_DERIVATIVES_CONCURRENCY || 10), 10));
+const CONCURRENCY = Math.max(1, Math.min(Number(process.env.TOOBIT_DERIVATIVES_CONCURRENCY || 3), 5));
 const ROTATION_SIZE = Math.max(50, Math.min(Number(process.env.TOOBIT_DERIVATIVES_ROTATION_SIZE || 250), 500));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const num = (...values) => {
@@ -36,7 +36,7 @@ async function endpointWithRetry(path, params, extract, label) {
       const status = Number(message.match(/HTTP (\\d{3})/)?.[1] || 0);
       const retryable = !status || [408, 425, 429, 500, 502, 503, 504].includes(status);
       if (!retryable || attempt === 3) break;
-      await sleep(300 * (2 ** attempt));
+      await sleep((status === 429 ? 2500 : 1200) * (2 ** attempt));
     }
   }
   throw lastError || new Error(label + " failed");
@@ -102,16 +102,16 @@ async function main() {
     while(true){
       const symbol=symbols[cursor++];
       if(!symbol)return;
-      const [oiResult,ratioResult]=await Promise.allSettled([
-        endpointWithRetry("/quote/v1/openInterest",{symbol},body=>{
-          const row=rowsOf(body,"openInterestList")[0]||body?.openInterestList?.[0]||body;
-          return num(row?.size,row?.openInterest,row?.open_interest)===null?null:row;
-        },"open interest"),
-        endpointWithRetry("/quote/v1/globalLongShortAccountRatio",{symbol,period:PERIOD,limit:1},body=>{
-          const row=rowsOf(body)[0]||null;
-          return num(row?.longShortRatio,row?.long_short_ratio)===null?null:row;
-        },"long/short ratio"),
-      ]);
+      // Keep requests sequential per symbol to avoid burst-triggering Toobit's rate limit.
+      const oiResult = await Promise.resolve().then(() => endpointWithRetry("/quote/v1/openInterest",{symbol},body=>{
+        const row=rowsOf(body,"openInterestList")[0]||body?.openInterestList?.[0]||body;
+        return num(row?.size,row?.openInterest,row?.open_interest)===null?null:row;
+      },"open interest")).then(value=>({status:"fulfilled",value}),reason=>({status:"rejected",reason}));
+      await sleep(350);
+      const ratioResult = await Promise.resolve().then(() => endpointWithRetry("/quote/v1/globalLongShortAccountRatio",{symbol,period:PERIOD,limit:1},body=>{
+        const row=rowsOf(body)[0]||null;
+        return num(row?.longShortRatio,row?.long_short_ratio)===null?null:row;
+      },"long/short ratio")).then(value=>({status:"fulfilled",value}),reason=>({status:"rejected",reason}));
       const oi=oiResult.status==="fulfilled"?oiResult.value:null;
       const ratio=ratioResult.status==="fulfilled"?ratioResult.value:null;
       const detail = {
@@ -124,7 +124,7 @@ async function main() {
       };
       extra.set(symbol,detail);
       if(detail.open_interest!==null || detail.long_short_ratio!==null) succeeded++; else failed++;
-      await sleep(100);
+      await sleep(500);
     }
   }));
   const observedAt=new Date().toISOString();
