@@ -4,11 +4,11 @@ const url=process.env.SUPABASE_URL, key=process.env.SUPABASE_SECRET_KEY;
 if(!url||!key) throw new Error("Missing Supabase credentials for dashboard build");
 const db=createClient(url,key,{auth:{persistSession:false}});
 function describeError(error){return [error?.message,error?.details,error?.hint,error?.code].filter(Boolean).join(" | ")||JSON.stringify(error)||"Unknown Supabase API error"}
-async function count(table,filters=[]){let q=db.from(table).select("*",{count:"exact",head:true});for(const [k,v] of filters)q=q.eq(k,v);const {count,error}=await q;if(error)throw new Error(`${table}: ${describeError(error)}`);return count||0}
+async function count(table,filters=[],countMode="exact"){let q=db.from(table).select("*",{count:countMode,head:true});for(const [k,v] of filters)q=q.eq(k,v);const {count,error}=await q;if(error)throw new Error(`${table}: ${describeError(error)}`);return count||0}
 async function rows(table,select,order,limit=20){const {data,error}=await db.from(table).select(select).order(order,{ascending:false}).limit(limit);if(error)throw new Error(`${table}: ${describeError(error)}`);return data||[]}
 const [instruments,candles,scanRuns,healthRows,signals,paperRows]=await Promise.all([
  count("market_instruments",[["enabled",true]]),
- count("market_candles",[["is_closed",true]]),
+ count("market_candles",[["is_closed",true]],"estimated"),
  rows("market_scan_runs","scan_id,started_at,completed_at,status,instruments_seen,instruments_evaluated,signals_found,errors_count","started_at",10),
  rows("market_instrument_health","instrument_key,quality_status,checked_at","checked_at",2000),
  rows("market_signal_evaluations","instrument_key,provider,score,is_signal,signal_stage,signal_quality,current_price,evaluated_at","evaluated_at",100),
