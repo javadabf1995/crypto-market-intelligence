@@ -75,6 +75,7 @@ async function main() {
       const interval = timeframeMinutes(instrument.timeframe);
       let gapCount = 0;
       let maxGapMinutes = null;
+      const instrumentGapTimestamps = [];
       let nullVolumeCount = 0;
       for (let i = 0; i < candles.length; i++) {
         if (candles[i].volume == null) nullVolumeCount++;
@@ -84,6 +85,7 @@ async function main() {
           gapCount++;
           maxGapMinutes = Math.max(maxGapMinutes ?? 0, gap);
           const gapKey = candles[i].candle_open_at;
+          instrumentGapTimestamps.push(gapKey);
           if (!gapEvents.has(gapKey)) gapEvents.set(gapKey, new Set());
           gapEvents.get(gapKey).add(instrument.instrument_key);
         }
@@ -116,7 +118,7 @@ async function main() {
       if (gapCount) pendingGapIssues.push({
         run_id: runId, instrument_key: instrument.instrument_key,
         check_code: "TIME_GAPS", severity: "warning",
-        details: { gap_count: gapCount, max_gap_minutes: maxGapMinutes, timeframe: instrument.timeframe }
+        details: { gap_count: gapCount, max_gap_minutes: maxGapMinutes, timeframe: instrument.timeframe, gap_timestamps: instrumentGapTimestamps }
       });
       if (nullVolumeCount && ["crypto", "equity"].includes(instrument.asset_class)) issues.push({
         check_code: "MISSING_VOLUME", severity: "info", details: { null_volume_count: nullVolumeCount }
@@ -139,7 +141,8 @@ async function main() {
     const systemicGapSet = new Set(systemicGapKeys);
     const gapIssueRows = pendingGapIssues.map((issue) => ({
       ...issue,
-      check_code: systemicGapKeys.length ? "SYSTEMIC_TIME_GAPS" : "TIME_GAPS",
+      check_code: (issue.details.gap_timestamps || []).some((timestamp) => systemicGapSet.has(timestamp))
+        ? "SYSTEMIC_TIME_GAPS" : "TIME_GAPS",
       details: {
         ...issue.details,
         systemic_gap_count: systemicGapKeys.length,
