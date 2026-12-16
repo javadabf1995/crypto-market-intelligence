@@ -55,7 +55,7 @@ async function main() {
   // Read successful historical detail snapshots and prioritize contracts never
   // covered, then contracts whose last successful detail is oldest.
   const { data: detailHistory, error: detailHistoryError } = await supabase
-    .from("market_derivatives_snapshots")
+    .from("market_derivatives_detail_snapshots")
     .select("instrument_key,observed_at")
     .not("open_interest", "is", null)
     .not("long_short_ratio", "is", null)
@@ -91,15 +91,16 @@ async function main() {
       const ratioBody=ratioResult.status==="fulfilled"?ratioResult.value:null;
       const oi=rowsOf(oiBody,"openInterestList")[0]||oiBody?.openInterestList?.[0]||oiBody;
       const ratio=rowsOf(ratioBody)[0]||null;
-      extra.set(symbol,{
+      const detail = {
         open_interest:num(oi?.size,oi?.openInterest,oi?.open_interest),
         long_short_ratio:num(ratio?.longShortRatio,ratio?.long_short_ratio),
         long_account:num(ratio?.longAccount,ratio?.long_account),
         short_account:num(ratio?.shortAccount,ratio?.short_account),
         oi_error:oiResult.status==="rejected"?String(oiResult.reason?.message||oiResult.reason):null,
         ratio_error:ratioResult.status==="rejected"?String(ratioResult.reason?.message||ratioResult.reason):null,
-      });
-      if(oiResult.status==="fulfilled"||ratioResult.status==="fulfilled")succeeded++;else failed++;
+      };
+      extra.set(symbol,detail);
+      if(detail.open_interest!==null || detail.long_short_ratio!==null) succeeded++; else failed++;
       await sleep(100);
     }
   }));
@@ -112,13 +113,26 @@ async function main() {
       mark_price:num(mark.markPrice,mark.mark_price,mark.price),
       funding_rate:num(rate.rate,rate.fundingRate),funding_period:rate.period||null,
       next_funding_at:nextFunding?new Date(nextFunding).toISOString():null,
-      open_interest:detail.open_interest??null,long_short_ratio:detail.long_short_ratio??null,
-      long_account:detail.long_account??null,short_account:detail.short_account??null,
       price_change_24h_pct:change(ticker)||null,quote_volume_24h:turnover(ticker)||null,
       trade_count_24h:(()=>{const count=num(ticker.count,ticker.tradeCount,ticker.trade_count,ticker.op);return count===null?null:Math.max(0,Math.trunc(count));})(),
-      source_metadata:{selected_for_derivatives_detail:selected.has(contract.symbol),oi_error:detail.oi_error||null,ratio_error:detail.ratio_error||null},
+      source_metadata:{selected_for_derivatives_detail:selected.has(contract.symbol)},
     };
   });
+  const detailSnapshots = symbols.map(symbol => {
+    const contract = bySymbol.get(symbol), detail = extra.get(symbol);
+    if (!contract || !detail || (detail.open_interest === null && detail.long_short_ratio === null)) return null;
+    return {
+      instrument_key: contract.instrument_key, observed_at: observedAt,
+      open_interest: detail.open_interest, long_short_ratio: detail.long_short_ratio,
+      long_account: detail.long_account, short_account: detail.short_account,
+      source_metadata: { oi_error: detail.oi_error, ratio_error: detail.ratio_error, period: PERIOD },
+    };
+  }).filter(Boolean);
+  for (let i=0; i<detailSnapshots.length; i+=250) {
+    const { error } = await supabase.from("market_derivatives_detail_snapshots")
+      .upsert(detailSnapshots.slice(i,i+250), { onConflict: "instrument_key,observed_at" });
+    if (error) throw new Error("Derivatives detail write failed: " + error.message);
+  }
   let saved=0;
   for(let i=0;i<snapshots.length;i+=250){
     const {error}=await supabase.from("market_derivatives_snapshots").upsert(snapshots.slice(i,i+250),{onConflict:"instrument_key,observed_at"});
@@ -126,7 +140,7 @@ async function main() {
     saved+=Math.min(250,snapshots.length-i);
   }
   console.log("TOOBIT DERIVATIVES SNAPSHOT",{
-    contracts:contracts.length,saved,selectedForOpenInterestAndLongShort:selected.size,
+    contracts:contracts.length,saved,selectedForOpenInterestAndLongShort:selected.size,detailRowsSaved:detailSnapshots.length,
     detailSucceeded:succeeded,detailFailed:failed,rotationSize,previouslyCovered:lastDetailAt.size,
     fundingAvailable:snapshots.filter(x=>x.funding_rate!==null).length,
     markPriceAvailable:snapshots.filter(x=>x.mark_price!==null).length,
