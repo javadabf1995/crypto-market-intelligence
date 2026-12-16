@@ -9,28 +9,44 @@ async function fetchCandles(instrument){const rows=[];let offset=0;while(rows.le
 
 async function loadLatestDerivativesSnapshots() {
  const since = new Date(Date.now() - 30 * 60_000).toISOString();
- const { data, error } = await supabase.from("market_derivatives_snapshots")
-  .select("instrument_key,observed_at,mark_price,funding_rate,open_interest,long_short_ratio,long_account,short_account,price_change_24h_pct,quote_volume_24h,trade_count_24h")
+ const { data: marketRows, error: marketError } = await supabase.from("market_derivatives_snapshots")
+  .select("instrument_key,observed_at,mark_price,funding_rate,price_change_24h_pct,quote_volume_24h,trade_count_24h")
   .gte("observed_at", since).order("observed_at", { ascending: false }).limit(10000);
- if (error) throw new Error("Derivatives feature query failed: " + error.message);
- const grouped = new Map();
- for (const row of data || []) {
-  const list = grouped.get(row.instrument_key) || [];
-  if (list.length < 2) list.push(row);
-  grouped.set(row.instrument_key, list);
+ if (marketError) throw new Error("Market features query failed: " + marketError.message);
+ const { data: detailRows, error: detailError } = await supabase.from("market_derivatives_detail_snapshots")
+  .select("instrument_key,observed_at,open_interest,long_short_ratio,long_account,short_account")
+  .gte("observed_at", since).order("observed_at", { ascending: false }).limit(10000);
+ if (detailError) throw new Error("Derivatives detail query failed: " + detailError.message);
+ const latestMarket = new Map();
+ for (const row of marketRows || []) if (!latestMarket.has(row.instrument_key)) latestMarket.set(row.instrument_key, row);
+ const details = new Map();
+ for (const row of detailRows || []) {
+  const list = details.get(row.instrument_key) || [];
+  list.push(row);
+  details.set(row.instrument_key, list);
  }
  const latest = new Map();
- for (const [key, list] of grouped) {
-  const current = list[0], previous = list[1];
-  const oi = current.open_interest == null ? null : Number(current.open_interest), priorOi = previous?.open_interest == null ? null : Number(previous.open_interest);
+ for (const [key, market] of latestMarket) {
+  const samples = details.get(key) || [];
+  const oiSamples = samples.filter(x => x.open_interest != null);
+  const ratioSamples = samples.filter(x => x.long_short_ratio != null);
+  const currentOi = oiSamples[0], previousOi = oiSamples[1];
+  const oi = currentOi?.open_interest == null ? null : Number(currentOi.open_interest);
+  const priorOi = previousOi?.open_interest == null ? null : Number(previousOi.open_interest);
+  const currentRatio = ratioSamples[0];
   latest.set(key, {
-   observed_at: current.observed_at, mark_price: current.mark_price,
-   funding_rate: current.funding_rate, open_interest: current.open_interest,
+   observed_at: market.observed_at, mark_price: market.mark_price,
+   funding_rate: market.funding_rate,
+   open_interest: currentOi?.open_interest ?? null,
+   open_interest_observed_at: currentOi?.observed_at ?? null,
    open_interest_change_pct: Number.isFinite(oi) && Number.isFinite(priorOi) && priorOi > 0
     ? Number(((oi / priorOi - 1) * 100).toFixed(4)) : null,
-   long_short_ratio: current.long_short_ratio, long_account: current.long_account,
-   short_account: current.short_account, price_change_24h_pct: current.price_change_24h_pct,
-   quote_volume_24h: current.quote_volume_24h, trade_count_24h: current.trade_count_24h,
+   long_short_ratio: currentRatio?.long_short_ratio ?? null,
+   long_account: currentRatio?.long_account ?? null,
+   short_account: currentRatio?.short_account ?? null,
+   long_short_observed_at: currentRatio?.observed_at ?? null,
+   price_change_24h_pct: market.price_change_24h_pct,
+   quote_volume_24h: market.quote_volume_24h, trade_count_24h: market.trade_count_24h,
   });
  }
  return latest;
@@ -63,7 +79,11 @@ async function main(){
     const result=evaluateCandles(instrument,candles,{higherTimeframes:higherTimeframesAt(higherSeries,candles.at(-1)?.candle_close_at)});
     if(!result.eligible){console.log("SKIP",instrument.instrument_key,result.reason);continue;}
     const r=result.result,derivative=derivatives.get(instrument.instrument_key)||null;
-    if(derivative&&Date.now()-Date.parse(derivative.observed_at)>20*60_000)derivative.stale=true;
+    if (derivative) {
+     derivative.stale = Date.now() - Date.parse(derivative.observed_at) > 20 * 60_000;
+     derivative.open_interest_stale = !derivative.open_interest_observed_at || Date.now() - Date.parse(derivative.open_interest_observed_at) > 20 * 60_000;
+     derivative.long_short_stale = !derivative.long_short_observed_at || Date.now() - Date.parse(derivative.long_short_observed_at) > 20 * 60_000;
+    }
     r.features={...r.features,derivatives:derivative};
     const{error}=await supabase.from("market_signal_evaluations").upsert({scan_id:scanId,evaluated_at:new Date().toISOString(),...r},{onConflict:"instrument_key,timeframe,candle_open_at"});
     if(error)throw new Error(error.message);
