@@ -48,9 +48,19 @@ async function main() {
     const explicit = num(x.priceChangePercent, x.priceChangePct, x.price_change_percent);
     return explicit ?? (num(x.pcp) === null ? 0 : num(x.pcp) * 100);
   };
+  // Keep the high-activity/high-momentum contracts, while rotating through the
+  // entire enabled universe so lower-volume contracts are not starved forever.
+  const eligibleSymbols = contracts.map((item) => item.symbol).filter((symbol) => tickerBySymbol.has(symbol));
+  const rotationSize = Math.min(100, eligibleSymbols.length);
+  const rotationSlot = Math.floor(Date.now() / 300_000);
+  const rotationStart = eligibleSymbols.length ? (rotationSlot * rotationSize) % eligibleSymbols.length : 0;
+  const rotatingSymbols = Array.from({ length: rotationSize }, (_, i) =>
+    eligibleSymbols[(rotationStart + i) % eligibleSymbols.length]
+  );
   const selected = new Set([
-    ...[...tickers].sort((a,b) => turnover(b)-turnover(a)).slice(0,CANDIDATE_LIMIT).map(x=>symbolOf(x)),
-    ...[...tickers].sort((a,b) => Math.abs(change(b))-Math.abs(change(a))).slice(0,Math.ceil(CANDIDATE_LIMIT/2)).map(x=>symbolOf(x)),
+    ...[...tickers].sort((a,b) => turnover(b)-turnover(a)).slice(0,CANDIDATE_LIMIT).map(symbolOf),
+    ...[...tickers].sort((a,b) => Math.abs(change(b))-Math.abs(change(a))).slice(0,Math.ceil(CANDIDATE_LIMIT/2)).map(symbolOf),
+    ...rotatingSymbols,
   ]);
   const extra = new Map();
   const symbols = [...selected];
@@ -103,7 +113,7 @@ async function main() {
   }
   console.log("TOOBIT DERIVATIVES SNAPSHOT",{
     contracts:contracts.length,saved,selectedForOpenInterestAndLongShort:selected.size,
-    detailSucceeded:succeeded,detailFailed:failed,
+    detailSucceeded:succeeded,detailFailed:failed,rotationSize,rotationStart,rotationSlot,
     fundingAvailable:snapshots.filter(x=>x.funding_rate!==null).length,
     markPriceAvailable:snapshots.filter(x=>x.mark_price!==null).length,
     tickerAvailable:snapshots.filter(x=>x.quote_volume_24h!==null).length,observedAt,
