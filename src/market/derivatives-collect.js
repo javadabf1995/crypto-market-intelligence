@@ -5,7 +5,8 @@ import { getJson } from "./providers/http.js";
 const API = "https://api.toobit.com";
 const PERIOD = process.env.TOOBIT_LONG_SHORT_PERIOD || "5m";
 const CANDIDATE_LIMIT = Math.max(10, Math.min(Number(process.env.TOOBIT_DERIVATIVES_CANDIDATES || 50), 100));
-const CONCURRENCY = Math.max(1, Math.min(Number(process.env.TOOBIT_DERIVATIVES_CONCURRENCY || 5), 10));
+const CONCURRENCY = Math.max(1, Math.min(Number(process.env.TOOBIT_DERIVATIVES_CONCURRENCY || 10), 10));
+const ROTATION_SIZE = Math.max(50, Math.min(Number(process.env.TOOBIT_DERIVATIVES_ROTATION_SIZE || 250), 500));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const num = (...values) => {
   for (const value of values) {
@@ -51,14 +52,13 @@ async function main() {
   // Keep the high-activity/high-momentum contracts, while rotating through the
   // entire enabled universe so lower-volume contracts are not starved forever.
   const eligibleSymbols = contracts.map((item) => item.symbol);
-  const rotationSize = Math.min(100, eligibleSymbols.length);
+  const rotationSize = Math.min(ROTATION_SIZE, eligibleSymbols.length);
   // Read successful historical detail snapshots and prioritize contracts never
   // covered, then contracts whose last successful detail is oldest.
   const { data: detailHistory, error: detailHistoryError } = await supabase
     .from("market_derivatives_detail_snapshots")
     .select("instrument_key,observed_at")
-    .not("open_interest", "is", null)
-    .not("long_short_ratio", "is", null)
+    .or("open_interest.not.is.null,long_short_ratio.not.is.null")
     .order("observed_at", { ascending: false })
     .limit(10000);
   if (detailHistoryError) throw new Error("Could not load derivatives coverage history: " + detailHistoryError.message);
