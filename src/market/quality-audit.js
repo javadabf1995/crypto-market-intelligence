@@ -61,6 +61,8 @@ async function main() {
 
   let candlesChecked = 0;
   let issueCount = 0;
+  const gapEvents = new Map();
+  const pendingGapIssues = [];
   try {
     let nextInstrument = 0;
     const workers = Array.from({ length: Math.min(CONCURRENCY, instruments.length) }, async () => {
@@ -81,6 +83,9 @@ async function main() {
         if (gap > interval * 1.5) {
           gapCount++;
           maxGapMinutes = Math.max(maxGapMinutes ?? 0, gap);
+          const gapKey = candles[i].candle_open_at;
+          if (!gapEvents.has(gapKey)) gapEvents.set(gapKey, new Set());
+          gapEvents.get(gapKey).add(instrument.instrument_key);
         }
       }
       const lastClosedAt = candles.length
@@ -108,8 +113,11 @@ async function main() {
         details: { timeframe: instrument.timeframe, lookback_days: LOOKBACK_DAYS } });
       if (candles.length && ageMinutes > staleAfter) issues.push({ check_code: "STALE_CANDLES", severity: "warning",
         details: { last_closed_at: lastClosedAt, age_minutes: Number(ageMinutes.toFixed(2)), stale_after_minutes: staleAfter } });
-      if (gapCount) issues.push({ check_code: "TIME_GAPS", severity: "warning",
-        details: { gap_count: gapCount, max_gap_minutes: maxGapMinutes, timeframe: instrument.timeframe } });
+      if (gapCount) pendingGapIssues.push({
+        run_id: runId, instrument_key: instrument.instrument_key,
+        check_code: "TIME_GAPS", severity: "warning",
+        details: { gap_count: gapCount, max_gap_minutes: maxGapMinutes, timeframe: instrument.timeframe }
+      });
       if (nullVolumeCount && ["crypto", "equity"].includes(instrument.asset_class)) issues.push({
         check_code: "MISSING_VOLUME", severity: "info", details: { null_volume_count: nullVolumeCount }
       });
@@ -124,6 +132,31 @@ async function main() {
       }
     });
     await Promise.all(workers);
+    const systemicThreshold = Math.max(5, Math.ceil(instruments.length * 0.2));
+    const systemicGapKeys = [...gapEvents.entries()]
+      .filter(([, affected]) => affected.size >= systemicThreshold)
+      .map(([gapAt]) => gapAt);
+    const systemicGapSet = new Set(systemicGapKeys);
+    const gapIssueRows = pendingGapIssues.map((issue) => ({
+      ...issue,
+      check_code: systemicGapKeys.length ? "SYSTEMIC_TIME_GAPS" : "TIME_GAPS",
+      details: {
+        ...issue.details,
+        systemic_gap_count: systemicGapKeys.length,
+        systemic_gap_threshold_instruments: systemicThreshold,
+        systemic_gap_timestamps: systemicGapKeys.slice(0, 20)
+      }
+    }));
+    if (gapIssueRows.length) {
+      const { error: gapIssueError } = await supabase.from("market_candle_quality_issues").insert(gapIssueRows);
+      if (gapIssueError) throw new Error(gapIssueError.message);
+      issueCount += gapIssueRows.length;
+    }
+    console.log("QUALITY GAP CLASSIFICATION", {
+      commonGapTimestamps: systemicGapKeys.length,
+      thresholdInstruments: systemicThreshold,
+      affectedInstruments: Math.max(0, ...systemicGapKeys.map((key) => gapEvents.get(key)?.size || 0)),
+    });
     const { error: finishError } = await supabase.from("market_quality_runs").update({
       completed_at: new Date().toISOString(), status: "success",
       instruments_checked: instruments.length, candles_checked: candlesChecked, issues_count: issueCount
