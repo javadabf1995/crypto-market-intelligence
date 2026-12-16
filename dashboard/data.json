@@ -1,0 +1,20 @@
+{
+  "generated_at": null,
+  "metrics": {
+    "instruments": 0,
+    "candles": 0
+  },
+  "runs": [],
+  "signals": [],
+  "health": {
+    "total": 0,
+    "healthy": 0,
+    "stale": 0,
+    "issues": 0
+  },
+  "paper": {
+    "open": 0,
+    "completed": 0,
+    "avgNetReturn": null
+  }
+}
