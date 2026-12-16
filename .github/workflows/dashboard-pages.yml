@@ -1,10 +1,5 @@
 name: AMIS Dashboard Pages
 on:
-  workflow_run:
-    workflows: ["Market Intelligence"]
-    types: [completed]
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_dispatch:
 permissions:
   contents: read
