@@ -17,9 +17,8 @@ const [instruments,candles,scanRuns,healthRows,signals,performanceRows]=await Pr
 const latestScan=scanRuns[0]||null;
 const latestSignals=signals.filter(x=>x.is_signal).slice(0,25);
 const health={total:healthRows.length,healthy:healthRows.filter(x=>x.quality_status==="HEALTHY").length,stale:healthRows.filter(x=>x.quality_status==="STALE"||x.quality_status==="NO_DATA").length,issues:healthRows.filter(x=>!["HEALTHY"].includes(x.quality_status)).length,checked_at:healthRows.reduce((a,x)=>!a||Date.parse(x.checked_at)>Date.parse(a)?x.checked_at:a,null)};
-const completed=paperRows.filter(x=>x.status==="COMPLETED"&&x.net_return_pct!=null),open=paperRows.filter(x=>x.status!=="COMPLETED"&&x.status!=="CENSORED");
-const avgNetReturn=completed.length?completed.reduce((a,x)=>a+Number(x.net_return_pct),0)/completed.length:null;
-const data={generated_at:new Date().toISOString(),metrics:{instruments,candles},latestScan,health,paper:{open:open.length,completed:completed.length,avgNetReturn},signals:latestSignals,runs:[]};
+const performance=performanceRows.map(x=>({...x,completed_outcomes:Number(x.completed_outcomes||0),pending_outcomes:Number(x.pending_outcomes||0),winning_outcomes:Number(x.winning_outcomes||0)}));
+const data={generated_at:new Date().toISOString(),metrics:{instruments,candles},latestScan,health,paper:performance,signals:latestSignals,runs:[]};
 if(process.env.GITHUB_TOKEN){const res=await fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/actions/runs?per_page=8",{headers:{Authorization:"Bearer "+process.env.GITHUB_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}});if(res.ok){const j=await res.json();data.runs=(j.workflow_runs||[]).map(x=>({name:x.name,status:x.status,conclusion:x.conclusion,created_at:x.created_at,url:x.html_url}));}}
 await writeFile(new URL("./data.json",import.meta.url),JSON.stringify(data,null,2));
 console.log("Dashboard data generated",JSON.stringify({metrics:data.metrics,latestScan,health,paper:data.paper,signals:latestSignals.length}));
