@@ -1,0 +1,24 @@
+import { createClient } from "@supabase/supabase-js";
+import { writeFile } from "node:fs/promises";
+const url=process.env.SUPABASE_URL, key=process.env.SUPABASE_SECRET_KEY;
+if(!url||!key) throw new Error("Missing Supabase credentials for dashboard build");
+const db=createClient(url,key,{auth:{persistSession:false}});
+async function count(table,filters=[]){let q=db.from(table).select("*",{count:"exact",head:true});for(const [k,v] of filters)q=q.eq(k,v);const {count,error}=await q;if(error)throw error;return count||0}
+async function rows(table,select,order,limit=20){const {data,error}=await db.from(table).select(select).order(order,{ascending:false}).limit(limit);if(error)throw error;return data||[]}
+const [instruments,candles,scanRuns,healthRows,signals,paperRows]=await Promise.all([
+ count("market_instruments",[["enabled",true]]),
+ count("market_candles",[["is_closed",true]]),
+ rows("market_scan_runs","scan_id,started_at,completed_at,status,instruments_seen,instruments_evaluated,signals_found,errors_count","started_at",10),
+ rows("market_instrument_health","instrument_key,quality_status,checked_at","checked_at",2000),
+ rows("market_signal_evaluations","instrument_key,provider,score,is_signal,signal_stage,signal_quality,current_price,evaluated_at","evaluated_at",100),
+ rows("market_signal_outcomes","status,net_return_pct,updated_at","updated_at",500)
+]);
+const latestScan=scanRuns[0]||null;
+const latestSignals=signals.filter(x=>x.is_signal).slice(0,25);
+const health={total:healthRows.length,healthy:healthRows.filter(x=>x.quality_status==="HEALTHY").length,stale:healthRows.filter(x=>x.quality_status==="STALE"||x.quality_status==="NO_DATA").length,issues:healthRows.filter(x=>!["HEALTHY"].includes(x.quality_status)).length,checked_at:healthRows.reduce((a,x)=>!a||Date.parse(x.checked_at)>Date.parse(a)?x.checked_at:a,null)};
+const completed=paperRows.filter(x=>x.status==="completed"&&x.net_return_pct!=null),open=paperRows.filter(x=>x.status!=="completed");
+const avgNetReturn=completed.length?completed.reduce((a,x)=>a+Number(x.net_return_pct),0)/completed.length:null;
+const data={generated_at:new Date().toISOString(),metrics:{instruments,candles},latestScan,health,paper:{open:open.length,completed:completed.length,avgNetReturn},signals:latestSignals,runs:[]};
+if(process.env.GITHUB_TOKEN){const res=await fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/actions/runs?per_page=8",{headers:{Authorization:"Bearer "+process.env.GITHUB_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}});if(res.ok){const j=await res.json();data.runs=(j.workflow_runs||[]).map(x=>({name:x.name,status:x.status,conclusion:x.conclusion,created_at:x.created_at,url:x.html_url}));}}
+await writeFile(new URL("./data.json",import.meta.url),JSON.stringify(data,null,2));
+console.log("Dashboard data generated",JSON.stringify({metrics:data.metrics,latestScan,health,paper:data.paper,signals:latestSignals.length}));
