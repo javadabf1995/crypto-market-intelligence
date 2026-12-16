@@ -49,8 +49,8 @@ async function main() {
     return explicit ?? (num(x.pcp) === null ? 0 : num(x.pcp) * 100);
   };
   const selected = new Set([
-    ...[...tickers].sort((a,b) => turnover(b)-turnover(a)).slice(0,CANDIDATE_LIMIT).map(x=>x.symbol),
-    ...[...tickers].sort((a,b) => Math.abs(change(b))-Math.abs(change(a))).slice(0,Math.ceil(CANDIDATE_LIMIT/2)).map(x=>x.symbol),
+    ...[...tickers].sort((a,b) => turnover(b)-turnover(a)).slice(0,CANDIDATE_LIMIT).map(x=>symbolOf(x)),
+    ...[...tickers].sort((a,b) => Math.abs(change(b))-Math.abs(change(a))).slice(0,Math.ceil(CANDIDATE_LIMIT/2)).map(x=>symbolOf(x)),
   ]);
   const extra = new Map();
   const symbols = [...selected];
