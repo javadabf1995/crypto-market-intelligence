@@ -9,13 +9,14 @@ async function fetchCandles(instrument){const rows=[];let offset=0;while(rows.le
 
 async function loadLatestDerivativesSnapshots() {
  const since = new Date(Date.now() - 30 * 60_000).toISOString();
+ const detailSince = new Date(Date.now() - 3 * 60 * 60_000).toISOString();
  const { data: marketRows, error: marketError } = await supabase.from("market_derivatives_snapshots")
   .select("instrument_key,observed_at,mark_price,funding_rate,price_change_24h_pct,quote_volume_24h,trade_count_24h")
   .gte("observed_at", since).order("observed_at", { ascending: false }).limit(10000);
  if (marketError) throw new Error("Market features query failed: " + marketError.message);
  const { data: detailRows, error: detailError } = await supabase.from("market_derivatives_detail_snapshots")
   .select("instrument_key,observed_at,open_interest,long_short_ratio,long_account,short_account")
-  .gte("observed_at", since).order("observed_at", { ascending: false }).limit(10000);
+  .gte("observed_at", detailSince).order("observed_at", { ascending: false }).limit(10000);
  if (detailError) throw new Error("Derivatives detail query failed: " + detailError.message);
  const latestMarket = new Map();
  for (const row of marketRows || []) if (!latestMarket.has(row.instrument_key)) latestMarket.set(row.instrument_key, row);
