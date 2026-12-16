@@ -91,7 +91,7 @@ async function main() {
       open_interest:detail.open_interest??null,long_short_ratio:detail.long_short_ratio??null,
       long_account:detail.long_account??null,short_account:detail.short_account??null,
       price_change_24h_pct:change(ticker)||null,quote_volume_24h:turnover(ticker)||null,
-      trade_count_24h:num(ticker.count,ticker.tradeCount,ticker.trade_count,ticker.op),
+      trade_count_24h:(()=>{const count=num(ticker.count,ticker.tradeCount,ticker.trade_count,ticker.op);return count===null?null:Math.max(0,Math.trunc(count));})(),
       source_metadata:{selected_for_derivatives_detail:selected.has(contract.symbol),oi_error:detail.oi_error||null,ratio_error:detail.ratio_error||null},
     };
   });
