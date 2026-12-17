@@ -67,7 +67,8 @@ function analyze(candles, instrument) {
       if (!(entry > 0) || !(future > 0)) continue;
       const ret = (future / entry - 1) * 100;
       if (ret >= h.threshold && i >= lastEventIndex + h.bars) {
-        const features = featureSnapshot(instrument, candles, i);
+        const rawFeatures = featureSnapshot(instrument, candles, i);
+        const features = rawFeatures ? derivativeFeatures(rawFeatures, detailRows, marketRows, Date.parse(start.candle_open_at)) : null;
         if (features) {
           eventStarts.push(i);
           lastEventIndex = i;
