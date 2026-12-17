@@ -1,11 +1,11 @@
 import { atr,detectRsiDivergence,ema,macd,marketStructure,rsi } from "./indicators.js";
 import { timeframeMinutes } from "./normalize.js";
 const PROFILES={
- crypto:{minBars:55,minMovePct:.6,minScore:68,requireVolume:true,minVolumeRatio:1.4,staleBars:3},
- equity:{minBars:55,minMovePct:.4,minScore:66,requireVolume:true,minVolumeRatio:1.25,staleBars:3},
- forex:{minBars:55,minMovePct:.08,minScore:64,requireVolume:false,minVolumeRatio:1,staleBars:4},
- index:{minBars:55,minMovePct:.3,minScore:66,requireVolume:false,minVolumeRatio:1,staleBars:4},
- commodity:{minBars:55,minMovePct:.3,minScore:66,requireVolume:false,minVolumeRatio:1,staleBars:4}
+ crypto:{minBars:55,minMovePct:.6,minScore:68,preMoveScore:58,requireVolume:true,minVolumeRatio:1.4,staleBars:3},
+ equity:{minBars:55,minMovePct:.4,minScore:66,preMoveScore:58,requireVolume:true,minVolumeRatio:1.25,staleBars:3},
+ forex:{minBars:55,minMovePct:.08,minScore:64,preMoveScore:58,requireVolume:false,minVolumeRatio:1,staleBars:4},
+ index:{minBars:55,minMovePct:.3,minScore:66,preMoveScore:58,requireVolume:false,minVolumeRatio:1,staleBars:4},
+ commodity:{minBars:55,minMovePct:.3,minScore:66,preMoveScore:58,requireVolume:false,minVolumeRatio:1,staleBars:4}
 };
 const mean=v=>v.length?v.reduce((a,b)=>a+b,0)/v.length:null;
 const std=v=>{if(v.length<2)return 0;const m=mean(v);return Math.sqrt(mean(v.map(x=>(x-m)**2)));};
@@ -47,7 +47,7 @@ export function evaluateCandles(instrument,input,{higherTimeframes={},now=Date.n
  if(fakeout){score-=28;reasons.push({points:-28,reason:failedBreak?"FAILED_BREAKOUT_REJECTION":"WEAK_BREAKOUT_UPPER_WICK"});}if(bearishTrend){score-=12;reasons.push({points:-12,reason:"BEARISH_EMA_TREND"});}if(mtfAlignment==="BEARISH"){score-=8;reasons.push({points:-8,reason:"HIGHER_TIMEFRAME_BEARISH_ALIGNMENT"});}
  score=Math.max(0,Math.min(100,Math.round(score)));
  const signalStage=fakeout?"FAKEOUT":confirmed?"CONFIRMED":earlyMove?"EARLY_MOVE":preMove?"PRE_MOVE":"NONE";
- const isSignal=score>=p.minScore&&(signalStage==="CONFIRMED"||(signalStage==="EARLY_MOVE"&&score>=p.minScore+5));
+ const isSignal=signalStage==="PRE_MOVE" ? score>=p.preMoveScore : score>=p.minScore&&(signalStage==="CONFIRMED"||(signalStage==="EARLY_MOVE"&&score>=p.minScore+5));
  return{eligible:true,result:{instrument_key:instrument.instrument_key,asset_class:instrument.asset_class,provider:instrument.provider,timeframe:instrument.timeframe,observed_at:cur.candle_close_at||cur.candle_open_at,current_price:cur.close,previous_price:prev.close,momentum_pct:momentum,volume_ratio:volumeRatio,realized_volatility_pct:volatility,range_position:rangePosition,score,is_signal:isSignal,reasons,candle_open_at:cur.candle_open_at,signal_stage:signalStage,signal_quality:score>=82?"HIGH":score>=68?"MEDIUM":"LOW",trend_state:bearishTrend?"BEARISH":bullishTrend?"BULLISH":"MIXED",rsi14,atr_pct:atrPct,ema20:e20,ema50:e50,ema200:e200,macd_histogram:macdHistogram,volume_zscore:volumeZscore,breakout_level:rangeHigh,structure_state:structure.state,divergence,mtf_alignment:mtfAlignment,invalidation_price:atr14?cur.close-1.5*atr14:null,target_price:atr14?cur.close+2*atr14:null,features:{momentum20_pct:momentum20,atr14,structure,candle_shape:shape,volume_ratio:volumeRatio,volume_zscore:volumeZscore,higher_timeframes:mtf,failed_breakout:failedBreak,weak_breakout:weakBreak,pre_move:preMove,early_move:earlyMove,confirmed_breakout:confirmed}}};
 }
 export const signalProfiles=PROFILES;
