@@ -8,7 +8,7 @@ const PAGE = 1000;
 const REQUESTED_KEYS = new Set((process.env.MARKET_INSTRUMENT_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean));
 
 const WARMUP_DAYS = Number(process.env.MARKET_WALK_FORWARD_WARMUP_DAYS || 7);
-const TEST_DAYS = 7;
+const TEST_DAYS = Math.max(1, Number(process.env.MARKET_WALK_FORWARD_TEST_DAYS || 1));
 
 const HORIZONS = [
   { label: "1h", minutes: 60 },
