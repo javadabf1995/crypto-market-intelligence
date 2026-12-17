@@ -29,6 +29,52 @@ async function loadCandles(key) {
   return rows.reverse();
 }
 
+async function loadDerivativeRows(table, key, select) {
+  const rows = [];
+  for (let offset = 0; offset < 10000; offset += 1000) {
+    const { data, error } = await supabase.from(table).select(select)
+      .eq("instrument_key", key).order("observed_at", { ascending: true })
+      .range(offset, offset + 999);
+    if (error) throw new Error(`${table} ${key}: ${error.message}`);
+    rows.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return rows;
+}
+
+function latestAt(rows, timestamp) {
+  let lo = 0, hi = rows.length - 1, found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (Date.parse(rows[mid].observed_at) <= timestamp) { found = mid; lo = mid + 1; }
+    else hi = mid - 1;
+  }
+  return found < 0 ? null : rows[found];
+}
+
+function derivativeFeatures(features, detailRows, marketRows, sampleAt) {
+  const detail = latestAt(detailRows, sampleAt);
+  const priorDetail = latestAt(detailRows, sampleAt - 60 * 60 * 1000);
+  const market = latestAt(marketRows, sampleAt);
+  const ageMinutes = row => row ? Math.max(0, (sampleAt - Date.parse(row.observed_at)) / 60000) : null;
+  const oi = detail?.open_interest ?? market?.open_interest ?? null;
+  const priorOi = priorDetail?.open_interest ?? null;
+  const detailAge = ageMinutes(detail), marketAge = ageMinutes(market);
+  return { ...features, derivatives: {
+    open_interest: oi == null ? null : Number(oi),
+    open_interest_change_1h_pct: oi != null && priorOi != null && Number(priorOi) !== 0
+      ? Number(((Number(oi) / Number(priorOi) - 1) * 100).toFixed(6)) : null,
+    long_short_ratio: detail?.long_short_ratio == null ? (market?.long_short_ratio == null ? null : Number(market.long_short_ratio)) : Number(detail.long_short_ratio),
+    long_account: detail?.long_account == null ? (market?.long_account == null ? null : Number(market.long_account)) : Number(detail.long_account),
+    short_account: detail?.short_account == null ? (market?.short_account == null ? null : Number(market.short_account)) : Number(detail.short_account),
+    funding_rate: market?.funding_rate == null ? null : Number(market.funding_rate),
+    detail_observed_at: detail?.observed_at ?? null, market_observed_at: market?.observed_at ?? null,
+    detail_age_minutes: detailAge, market_age_minutes: marketAge,
+    detail_fresh_30m: detailAge != null && detailAge <= 30,
+    market_fresh_30m: marketAge != null && marketAge <= 30,
+  }};
+}
+
 function featureSnapshot(instrument, candles, index) {
   const candle = candles[index];
   const start = Math.max(0, index - 499);
@@ -55,7 +101,7 @@ function featureSnapshot(instrument, candles, index) {
   };
 }
 
-function analyze(candles, instrument) {
+function analyze(candles, instrument, detailRows = [], marketRows = []) {
   const output = [];
   if (candles.length < 350) return output;
   for (const h of HORIZONS) {
