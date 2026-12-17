@@ -13,7 +13,8 @@ const [instruments,candles,scanRuns,healthRows,performanceRows,reasonRows]=await
  count("market_candles",[["is_closed",true]],"estimated"),
  rows("market_scan_runs","scan_id,started_at,completed_at,status,instruments_seen,instruments_evaluated,signals_found,errors_count,metadata","started_at",30),
  allRows("market_instrument_health","instrument_key,quality_status,checked_at","checked_at"),
- rows("v_market_signal_performance","asset_class,provider,timeframe,horizon_minutes,completed_outcomes,winning_outcomes,win_rate_pct,avg_gross_return_pct,avg_net_return_pct,median_net_return_pct,avg_mfe_pct,avg_mae_pct,pending_outcomes,censored_outcomes","horizon_minutes",20)
+ rows("v_market_signal_performance","asset_class,provider,timeframe,horizon_minutes,completed_outcomes,winning_outcomes,win_rate_pct,avg_gross_return_pct,avg_net_return_pct,median_net_return_pct,avg_mfe_pct,avg_mae_pct,pending_outcomes,censored_outcomes","horizon_minutes",20),
+ rows("v_market_signal_reason_performance","asset_class,provider,timeframe,horizon_minutes,reason,completed_outcomes,winning_outcomes,losing_outcomes,win_rate_pct,avg_net_return_pct,avg_mfe_pct,avg_mae_pct","completed_outcomes",100)
 ]);
 const latestScan=scanRuns.find(x=>x.status==="success"&&(Number(x.instruments_seen)>=500||(x.metadata?.market_types||[]).includes("futures")))||scanRuns[0]||null;
 const latestSignals=await scanSignals(latestScan?.scan_id);
