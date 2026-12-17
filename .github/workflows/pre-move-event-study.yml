@@ -1,0 +1,29 @@
+name: AMIS Pre-Move Event Study
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 2 * * 1'
+permissions:
+  contents: read
+concurrency:
+  group: amis-pre-move-event-study
+  cancel-in-progress: false
+jobs:
+  event-study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Discover pre-move patterns and control windows
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          MARKET_EVENT_MAX_INSTRUMENTS: "150"
+          MARKET_EVENT_HISTORY_LIMIT: "5000"
+          MARKET_EVENT_CONCURRENCY: "3"
+        run: npm run market:events
