@@ -8,7 +8,7 @@ async function count(table,filters=[],countMode="exact"){let q=db.from(table).se
 async function rows(table,select,order,limit=20){const {data,error}=await db.from(table).select(select).order(order,{ascending:false}).limit(limit);if(error)throw new Error(`${table}: ${describeError(error)}`);return data||[]}
 async function allRows(table,select,order,pageSize=1000){const out=[];for(let from=0;;from+=pageSize){const {data,error}=await db.from(table).select(select).order(order,{ascending:false}).range(from,from+pageSize-1);if(error)throw new Error(`${table}: ${describeError(error)}`);out.push(...(data||[]));if(!data||data.length<pageSize)break;}return out}
 async function scanSignals(scanId){if(!scanId)return [];const {data,error}=await db.from("market_signal_evaluations").select("instrument_key,provider,score,is_signal,signal_stage,signal_quality,current_price,evaluated_at").eq("scan_id",scanId).eq("is_signal",true).order("evaluated_at",{ascending:false}).limit(25);if(error)throw new Error(`market_signal_evaluations: ${describeError(error)}`);return data||[]}
-const [instruments,candles,scanRuns,healthRows,signals,performanceRows]=await Promise.all([
+const [instruments,candles,scanRuns,healthRows,performanceRows]=await Promise.all([
  count("market_instruments",[["enabled",true]]),
  count("market_candles",[["is_closed",true]],"estimated"),
  rows("market_scan_runs","scan_id,started_at,completed_at,status,instruments_seen,instruments_evaluated,signals_found,errors_count,metadata","started_at",30),
