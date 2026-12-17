@@ -8,20 +8,30 @@ async function count(table,filters=[],countMode="exact"){let q=db.from(table).se
 async function rows(table,select,order,limit=20){const {data,error}=await db.from(table).select(select).order(order,{ascending:false}).limit(limit);if(error)throw new Error(`${table}: ${describeError(error)}`);return data||[]}
 async function allRows(table,select,order,pageSize=1000){const out=[];for(let from=0;;from+=pageSize){const {data,error}=await db.from(table).select(select).order(order,{ascending:false}).range(from,from+pageSize-1);if(error)throw new Error(`${table}: ${describeError(error)}`);out.push(...(data||[]));if(!data||data.length<pageSize)break;}return out}
 async function scanSignals(scanId){if(!scanId)return [];const {data,error}=await db.from("market_signal_evaluations").select("instrument_key,provider,score,is_signal,signal_stage,signal_quality,current_price,evaluated_at,reasons,momentum_pct,volume_ratio,trend_state,mtf_alignment,invalidation_price,target_price,features").eq("scan_id",scanId).eq("is_signal",true).order("evaluated_at",{ascending:false}).limit(25);if(error)throw new Error(`market_signal_evaluations: ${describeError(error)}`);return data||[]}
-const [instruments,candles,scanRuns,healthRows,performanceRows,reasonRows,eventFactorRows]=await Promise.all([
+const [instruments,candles,scanRuns,healthRows,performanceRows,reasonRows,eventFactorRows,eventRows]=await Promise.all([
  count("market_instruments",[["enabled",true]]),
  count("market_candles",[["is_closed",true]],"estimated"),
  rows("market_scan_runs","scan_id,started_at,completed_at,status,instruments_seen,instruments_evaluated,signals_found,errors_count,metadata","started_at",30),
  allRows("market_instrument_health","instrument_key,quality_status,checked_at","checked_at"),
  rows("v_market_signal_performance","asset_class,provider,timeframe,horizon_minutes,completed_outcomes,winning_outcomes,win_rate_pct,avg_gross_return_pct,avg_net_return_pct,median_net_return_pct,avg_mfe_pct,avg_mae_pct,pending_outcomes,censored_outcomes","horizon_minutes",20),
  rows("v_market_signal_reason_performance","asset_class,provider,timeframe,horizon_minutes,reason,completed_outcomes,winning_outcomes,losing_outcomes,win_rate_pct,avg_net_return_pct,avg_mfe_pct,avg_mae_pct","completed_outcomes",100),
- rows("v_market_move_event_factor_comparison","horizon_minutes,factor,factor_value,event_samples,control_samples,avg_event_return_pct,avg_control_return_pct","event_samples",100)
+ rows("v_market_move_event_factor_comparison","horizon_minutes,factor,factor_value,event_samples,control_samples,avg_event_return_pct,avg_control_return_pct","event_samples",100),
+ rows("market_move_event_studies","instrument_key,provider,market_type,horizon_minutes,window_start_at,window_end_at,forward_return_pct,features,sample_type","forward_return_pct",250)
 ]);
 const latestScan=scanRuns.find(x=>x.status==="success"&&(Number(x.instruments_seen)>=500||(x.metadata?.market_types||[]).includes("futures")))||scanRuns[0]||null;
 const latestSignals=await scanSignals(latestScan?.scan_id);
 const health={total:healthRows.length,healthy:healthRows.filter(x=>x.quality_status==="HEALTHY").length,stale:healthRows.filter(x=>x.quality_status==="STALE"||x.quality_status==="NO_DATA").length,issues:healthRows.filter(x=>!["HEALTHY"].includes(x.quality_status)).length,checked_at:healthRows.reduce((a,x)=>!a||Date.parse(x.checked_at)>Date.parse(a)?x.checked_at:a,null)};
 const performance=performanceRows.map(x=>({...x,completed_outcomes:Number(x.completed_outcomes||0),pending_outcomes:Number(x.pending_outcomes||0),censored_outcomes:Number(x.censored_outcomes||0),winning_outcomes:Number(x.winning_outcomes||0)}));
-const data={generated_at:new Date().toISOString(),metrics:{instruments,candles},latestScan,health,paper:performance,signals:latestSignals,reasonPerformance:reasonRows,eventFactorComparison:eventFactorRows,runs:[]};
+const moveMap=new Map();
+for(const e of eventRows.filter(x=>x.sample_type==="EVENT")){
+ const raw=(e.instrument_key||"").split(":").pop()||e.instrument_key;
+ const symbol=raw.replace(/-SWAP-USDT$/i,"").replace(/USDT$/i,"").replace(/[^A-Z0-9]/gi,"").toUpperCase();
+ const key=symbol+"|"+e.horizon_minutes;
+ const old=moveMap.get(key);
+ if(!old||Number(e.forward_return_pct)>Number(old.forward_return_pct))moveMap.set(key,{...e,symbol});
+}
+const eventMoves=[...moveMap.values()].sort((a,b)=>Number(b.forward_return_pct)-Number(a.forward_return_pct)).slice(0,90);
+const data={generated_at:new Date().toISOString(),metrics:{instruments,candles},latestScan,health,paper:performance,signals:latestSignals,reasonPerformance:reasonRows,eventFactorComparison:eventFactorRows,eventMoves,runs:[]};
 if(process.env.GITHUB_TOKEN){const res=await fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/actions/runs?per_page=8",{headers:{Authorization:"Bearer "+process.env.GITHUB_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}});if(res.ok){const j=await res.json();data.runs=(j.workflow_runs||[]).map(x=>({name:x.name,status:x.status,conclusion:x.conclusion,created_at:x.created_at,url:x.html_url}));}}
 await writeFile(new URL("./data.json",import.meta.url),JSON.stringify(data,null,2));
 console.log("Dashboard data generated",JSON.stringify({metrics:data.metrics,latestScan,health,paper:data.paper,signals:latestSignals.length}));
