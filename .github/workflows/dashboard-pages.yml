@@ -1,6 +1,12 @@
 name: AMIS Dashboard Pages
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'dashboard/**'
+      - 'supabase/migrations/**'
+      - '.github/workflows/dashboard-pages.yml'
 
 permissions:
   contents: read
