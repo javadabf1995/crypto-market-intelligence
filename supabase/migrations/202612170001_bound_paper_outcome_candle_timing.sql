@@ -15,7 +15,7 @@ set status='CENSORED',
     censored_at=now(),updated_at=now()
 where status='COMPLETED'
   and (
-    entry_at > signal_at + make_interval(mins => case timeframe when '1m' then 5 when '3m' then 15 when '5m' then 25 when '5min' then 25 when '15m' then 75 when '15min' then 75 when '30m' then 150 when '30min' then 300 when '1h' then 300 when '4h' then 1200 else 25 end)
+    entry_at > signal_at + make_interval(mins => case timeframe when '1m' then 5 when '3m' then 15 when '5m' then 25 when '5min' then 25 when '15m' then 75 when '15min' then 75 when '30m' then 150 when '30min' then 150 when '1h' then 300 when '4h' then 1200 else 25 end)
     or exit_at > target_exit_at + make_interval(mins => case timeframe when '1m' then 1 when '3m' then 3 when '5m' then 5 when '5min' then 5 when '15m' then 15 when '15min' then 15 when '30m' then 30 when '30min' then 30 when '1h' then 60 when '4h' then 240 else 5 end)
   );
 
