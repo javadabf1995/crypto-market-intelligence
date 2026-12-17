@@ -225,7 +225,7 @@ async function analyzeInstrument(instrument) {
 
     const history = candles.slice(Math.max(0, i - 499), i + 1);
 
-    const result = evaluateCandles(instrument, history, { higherTimeframes: higherTimeframesAt(higherSeries, candles[i].candle_close_at) });
+    const result = evaluateCandles(instrument, history, { higherTimeframes: higherTimeframesAt(higherSeries, candles[i].candle_close_at), now: signalTime });
 
     if (!result.eligible || !result.result.is_signal) {
       continue;
