@@ -89,7 +89,8 @@ function analyze(candles, instrument) {
       if (!(entry > 0) || !(future > 0)) continue;
       const ret = (future / entry - 1) * 100;
       if (Math.abs(ret) > h.threshold * 0.25) continue;
-      const features = featureSnapshot(instrument, candles, i);
+      const rawFeatures = featureSnapshot(instrument, candles, i);
+      const features = rawFeatures ? derivativeFeatures(rawFeatures, detailRows, marketRows, Date.parse(start.candle_open_at)) : null;
       if (!features) continue;
       output.push({
         instrument_key: instrument.instrument_key, provider: instrument.provider,
@@ -126,7 +127,11 @@ async function main() {
       const instrument = instruments[cursor++];
       try {
         const candles = await loadCandles(instrument.instrument_key);
-        const rows = analyze(candles, instrument);
+        const [detailRows, marketRows] = await Promise.all([
+          loadDerivativeRows("market_derivatives_detail_snapshots", instrument.instrument_key, "observed_at,open_interest,long_short_ratio,long_account,short_account"),
+          loadDerivativeRows("market_derivatives_snapshots", instrument.instrument_key, "observed_at,open_interest,long_short_ratio,long_account,short_account,funding_rate"),
+        ]);
+        const rows = analyze(candles, instrument, detailRows, marketRows);
         await save(rows);
         saved += rows.length;
         events += rows.filter(x => x.sample_type === "EVENT").length;
