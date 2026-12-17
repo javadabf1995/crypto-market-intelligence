@@ -5,7 +5,7 @@ on:
       instrument_keys:
         description: "Comma-separated Toobit instrument keys"
         required: true
-        default: "TOOBIT:BTCUSDT,TOOBIT:ETHUSDT"
+        default: "TOOBIT:BTCUSDT,TOOBIT:ETHUSDT,TOOBIT:FUTURES:BTC-SWAP-USDT,TOOBIT:FUTURES:ETH-SWAP-USDT,TOOBIT:FUTURES:SOL-SWAP-USDT,TOOBIT:FUTURES:DOGE-SWAP-USDT,TOOBIT:FUTURES:XRP-SWAP-USDT,TOOBIT:FUTURES:XMR-SWAP-USDT,TOOBIT:FUTURES:TSLL-SWAP-USDT,TOOBIT:FUTURES:ETHFI-SWAP-USDT,TOOBIT:FUTURES:ETHW-SWAP-USDT,TOOBIT:FUTURES:TRX-SWAP-USDT,TOOBIT:FUTURES:1MBABYDOGE-SWAP-USDT,TOOBIT:FUTURES:RESOLV-SWAP-USDT"
         type: string
 permissions:
   contents: read
@@ -17,7 +17,8 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       MARKET_INSTRUMENT_KEYS: ${{ inputs.instrument_keys }}
-      MARKET_WALK_FORWARD_WARMUP_DAYS: "7"
+      MARKET_WALK_FORWARD_WARMUP_DAYS: "1"
+      MARKET_WALK_FORWARD_TEST_DAYS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
