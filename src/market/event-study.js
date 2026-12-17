@@ -15,12 +15,18 @@ const HORIZONS = [
 const PAGE = 500;
 
 async function loadCandles(key) {
-  const { data, error } = await supabase.from("market_candles")
-    .select("instrument_key,timeframe,candle_open_at,candle_close_at,open,high,low,close,volume,is_closed")
-    .eq("instrument_key", key).eq("timeframe", TIMEFRAME).eq("is_closed", true)
-    .order("candle_open_at", { ascending: false }).limit(HISTORY_LIMIT);
-  if (error) throw new Error(`${key}: ${error.message}`);
-  return (data || []).reverse();
+  const rows = [];
+  for (let offset = 0; offset < HISTORY_LIMIT; offset += 1000) {
+    const end = Math.min(offset + 999, HISTORY_LIMIT - 1);
+    const { data, error } = await supabase.from("market_candles")
+      .select("instrument_key,timeframe,candle_open_at,candle_close_at,open,high,low,close,volume,is_closed")
+      .eq("instrument_key", key).eq("timeframe", TIMEFRAME).eq("is_closed", true)
+      .order("candle_open_at", { ascending: false }).range(offset, end);
+    if (error) throw new Error(`${key}: ${error.message}`);
+    rows.push(...(data || []));
+    if (!data || data.length < end - offset + 1) break;
+  }
+  return rows.reverse();
 }
 
 function featureSnapshot(instrument, candles, index) {
@@ -75,7 +81,7 @@ function analyze(candles, instrument) {
       }
     }
     const blocked = (i) => eventStarts.some(eventIndex => Math.abs(i - eventIndex) < h.bars);
-    const controlStep = Math.max(24, Math.floor(h.bars / 3));
+    const controlStep = h.bars;
     for (let i = 250; i + h.bars < candles.length; i += controlStep) {
       if (blocked(i)) continue;
       const start = candles[i], end = candles[i + h.bars];
@@ -106,9 +112,13 @@ async function save(rows) {
 
 async function main() {
   const all = await loadEnabledMarketInstruments();
-  const instruments = all.filter(x => x.provider === "toobit" && x.market_type === "futures" &&
-    x.timeframe === TIMEFRAME && x.asset_class === "crypto").slice(0, MAX_INSTRUMENTS);
-  console.log(`PRE-MOVE EVENT STUDY | ${instruments.length} instruments | history ${HISTORY_LIMIT} candles each`);
+  const eligible = all.filter(x => x.provider === "toobit" && x.market_type === "futures" &&
+    x.timeframe === TIMEFRAME && x.asset_class === "crypto");
+  const weekIndex = Math.floor(Date.now() / (7 * 24 * 60 * 60 * 1000));
+  const offset = eligible.length ? (weekIndex * MAX_INSTRUMENTS) % eligible.length : 0;
+  const rotated = [...eligible.slice(offset), ...eligible.slice(0, offset)];
+  const instruments = rotated.slice(0, MAX_INSTRUMENTS);
+  console.log(`PRE-MOVE EVENT STUDY | ${instruments.length}/${eligible.length} instruments | rotation offset ${offset} | history ${HISTORY_LIMIT} candles each`);
   if (!instruments.length) throw new Error("No enabled Toobit futures instruments with 5m candles.");
   let cursor = 0, saved = 0, failures = 0, events = 0, controls = 0;
   async function worker() {
