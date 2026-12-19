@@ -20,6 +20,15 @@ const [instruments,candles,scanRuns,healthRows,performanceRows,reasonRows,eventF
 ]);
 const latestScan=scanRuns.find(x=>x.status==="success"&&(Number(x.instruments_seen)>=500||(x.metadata?.market_types||[]).includes("futures")))||scanRuns[0]||null;
 const latestSignals=await scanSignals(latestScan?.scan_id);
+const {data:preMoveObservations,error:preMoveError}=await db.from("market_signal_evaluations").select("id,instrument_key,provider,asset_class,timeframe,evaluated_at,observed_at,current_price,score,signal_quality,reasons,momentum_pct,volume_ratio,trend_state,mtf_alignment,invalidation_price,target_price,features").eq("is_signal",true).eq("signal_stage","PRE_MOVE").order("evaluated_at",{ascending:true}).limit(2000);
+if(preMoveError)throw new Error(`pre-move candidates: ${describeError(preMoveError)}`);
+const episodes=new Map();
+for(const x of (preMoveObservations||[])){const key=x.instrument_key+"|"+x.timeframe,list=episodes.get(key)||[],last=list.at(-1);if(!last||Date.parse(x.evaluated_at)-Date.parse(last.evaluated_at)>30*60*1000)list.push(x);episodes.set(key,list);}
+const preMoveCandidates=[...episodes.values()].flat().sort((a,b)=>Date.parse(b.evaluated_at)-Date.parse(a.evaluated_at)).slice(0,100);
+const candidateIds=preMoveCandidates.map(x=>x.id);let candidateOutcomes=[];
+if(candidateIds.length){const {data,error}=await db.from("market_signal_outcomes").select("signal_evaluation_id,horizon_minutes,status,entry_at,entry_price,exit_at,exit_price,net_return_pct,mfe_pct,mae_pct,censor_reason").in("signal_evaluation_id",candidateIds);if(error)throw new Error(`pre-move outcomes: ${describeError(error)}`);candidateOutcomes=data||[];}
+const candidateOutcomeMap=new Map();for(const o of candidateOutcomes){const a=candidateOutcomeMap.get(o.signal_evaluation_id)||[];a.push(o);candidateOutcomeMap.set(o.signal_evaluation_id,a);}
+const preMoveRows=preMoveCandidates.map(x=>({...x,symbol:(x.instrument_key||"").split(":").pop().replace(/-SWAP-USDT$/i,"").replace(/USDT$/i,"").replace(/[^A-Z0-9]/gi,"").toUpperCase(),outcomes:candidateOutcomeMap.get(x.id)||[]}));
 const health={total:healthRows.length,healthy:healthRows.filter(x=>x.quality_status==="HEALTHY").length,stale:healthRows.filter(x=>x.quality_status==="STALE"||x.quality_status==="NO_DATA").length,issues:healthRows.filter(x=>!["HEALTHY"].includes(x.quality_status)).length,checked_at:healthRows.reduce((a,x)=>!a||Date.parse(x.checked_at)>Date.parse(a)?x.checked_at:a,null)};
 const performance=performanceRows.map(x=>({...x,completed_outcomes:Number(x.completed_outcomes||0),pending_outcomes:Number(x.pending_outcomes||0),censored_outcomes:Number(x.censored_outcomes||0),winning_outcomes:Number(x.winning_outcomes||0)}));
 const moveMap=new Map();
@@ -31,7 +40,7 @@ for(const e of eventRows.filter(x=>x.sample_type==="EVENT")){
  if(!old||Number(e.forward_return_pct)>Number(old.forward_return_pct))moveMap.set(key,{...e,symbol});
 }
 const eventMoves=[...moveMap.values()].sort((a,b)=>Number(b.forward_return_pct)-Number(a.forward_return_pct)).slice(0,90);
-const data={generated_at:new Date().toISOString(),metrics:{instruments,candles},latestScan,health,paper:performance,signals:latestSignals,reasonPerformance:reasonRows,eventFactorComparison:eventFactorRows,eventMoves,runs:[]};
+const data={generated_at:new Date().toISOString(),metrics:{instruments,candles},latestScan,health,paper:performance,signals:latestSignals,reasonPerformance:reasonRows,eventFactorComparison:eventFactorRows,eventMoves,preMoveCandidates:preMoveRows,runs:[]};
 if(process.env.GITHUB_TOKEN){const res=await fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/actions/runs?per_page=8",{headers:{Authorization:"Bearer "+process.env.GITHUB_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}});if(res.ok){const j=await res.json();data.runs=(j.workflow_runs||[]).map(x=>({name:x.name,status:x.status,conclusion:x.conclusion,created_at:x.created_at,url:x.html_url}));}}
 await writeFile(new URL("./data.json",import.meta.url),JSON.stringify(data,null,2));
 console.log("Dashboard data generated",JSON.stringify({metrics:data.metrics,latestScan,health,paper:data.paper,signals:latestSignals.length}));
