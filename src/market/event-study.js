@@ -56,14 +56,21 @@ function derivativeFeatures(features, detailRows, marketRows, sampleAt) {
   const detail = latestAt(detailRows, sampleAt);
   const priorDetail = latestAt(detailRows, sampleAt - 60 * 60 * 1000);
   const market = latestAt(marketRows, sampleAt);
+  const priorMarket = latestAt(marketRows, sampleAt - 60 * 60 * 1000);
   const ageMinutes = row => row ? Math.max(0, (sampleAt - Date.parse(row.observed_at)) / 60000) : null;
+  const detailPairValid = detail?.open_interest != null && priorDetail?.open_interest != null &&
+    ageMinutes(priorDetail) <= 90;
+  const marketPairValid = market?.open_interest != null && priorMarket?.open_interest != null &&
+    ageMinutes(priorMarket) <= 90;
+  const oiSource = detailPairValid ? "detail" : marketPairValid ? "market" : "latest";
   const oi = detail?.open_interest ?? market?.open_interest ?? null;
-  const priorOi = priorDetail?.open_interest ?? null;
+  const priorOi = detailPairValid ? priorDetail.open_interest : marketPairValid ? priorMarket.open_interest : null;
   const detailAge = ageMinutes(detail), marketAge = ageMinutes(market);
   return { ...features, derivatives: {
     open_interest: oi == null ? null : Number(oi),
     open_interest_change_1h_pct: oi != null && priorOi != null && Number(priorOi) !== 0
       ? Number(((Number(oi) / Number(priorOi) - 1) * 100).toFixed(6)) : null,
+    open_interest_change_source: priorOi == null ? null : oiSource,
     long_short_ratio: detail?.long_short_ratio == null ? (market?.long_short_ratio == null ? null : Number(market.long_short_ratio)) : Number(detail.long_short_ratio),
     long_account: detail?.long_account == null ? (market?.long_account == null ? null : Number(market.long_account)) : Number(detail.long_account),
     short_account: detail?.short_account == null ? (market?.short_account == null ? null : Number(market.short_account)) : Number(detail.short_account),
