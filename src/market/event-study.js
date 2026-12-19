@@ -2,6 +2,7 @@ import "dotenv/config";
 import { supabase } from "../supabase.js";
 import { loadEnabledMarketInstruments } from "./universe.js";
 import { evaluateCandles } from "./services/signals.js";
+import { buildHigherTimeframeSeries, higherTimeframesAt } from "./services/multi-timeframe.js";
 
 const TIMEFRAME = "5m";
 const HISTORY_LIMIT = Math.max(1000, Number(process.env.MARKET_EVENT_HISTORY_LIMIT || 5000));
@@ -82,11 +83,12 @@ function derivativeFeatures(features, detailRows, marketRows, sampleAt) {
   }};
 }
 
-function featureSnapshot(instrument, candles, index) {
+function featureSnapshot(instrument, candles, index, higherTimeframes = {}) {
   const candle = candles[index];
   const start = Math.max(0, index - 499);
   const evaluated = evaluateCandles(instrument, candles.slice(start, index + 1), {
     now: Date.parse(candle.candle_close_at || candle.candle_open_at),
+    higherTimeframes,
   });
   if (!evaluated.eligible) return null;
   const r = evaluated.result;
@@ -134,6 +136,7 @@ function volatilityDistance(a,b) {
 
 function analyze(candles, instrument, detailRows = [], marketRows = [], btcCandles = [], btcInstrument = null) {
   const output=[];
+  const higherSeries = buildHigherTimeframeSeries(instrument, candles);
   if(candles.length<350) return output;
   for(const h of HORIZONS){
     const events=[], candidates=[];
@@ -142,7 +145,9 @@ function analyze(candles, instrument, detailRows = [], marketRows = [], btcCandl
       const entry=Number(start.close),future=Number(end.close);
       if(!(entry>0)||!(future>0)) continue;
       const ret=(future/entry-1)*100;
-      const raw=featureSnapshot(instrument,candles,i);
+      const observedAt = start.candle_close_at || start.candle_open_at;
+      const higherTimeframes = higherTimeframesAt(higherSeries, observedAt);
+      const raw=featureSnapshot(instrument,candles,i,higherTimeframes);
       if(!raw) continue;
       const sampleAt=Date.parse(start.candle_close_at || start.candle_open_at);
       const features=derivativeFeatures(raw,detailRows,marketRows,sampleAt);
