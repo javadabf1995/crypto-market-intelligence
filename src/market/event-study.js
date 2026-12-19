@@ -101,50 +101,83 @@ function featureSnapshot(instrument, candles, index) {
   };
 }
 
-function analyze(candles, instrument, detailRows = [], marketRows = []) {
-  const output = [];
-  if (candles.length < 350) return output;
-  for (const h of HORIZONS) {
-    const eventStarts = [];
-    let lastEventIndex = -Infinity;
-    for (let i = 250; i + h.bars < candles.length; i += 1) {
-      const start = candles[i], end = candles[i + h.bars];
-      const entry = Number(start.close), future = Number(end.close);
-      if (!(entry > 0) || !(future > 0)) continue;
-      const ret = (future / entry - 1) * 100;
-      if (ret >= h.threshold && i >= lastEventIndex + h.bars) {
-        const rawFeatures = featureSnapshot(instrument, candles, i);
-        const features = rawFeatures ? derivativeFeatures(rawFeatures, detailRows, marketRows, Date.parse(start.candle_open_at)) : null;
-        if (features) {
-          eventStarts.push(i);
-          lastEventIndex = i;
-          output.push({
-            instrument_key: instrument.instrument_key, provider: instrument.provider,
-            market_type: instrument.market_type, timeframe: TIMEFRAME, horizon_minutes: h.minutes,
-            sample_type: "EVENT", window_start_at: start.candle_open_at,
-            window_end_at: end.candle_open_at, forward_return_pct: Number(ret.toFixed(6)), features,
-          });
-        }
+function nearestCandleIndex(candles, timestamp) {
+  let lo=0, hi=candles.length-1, found=-1;
+  while(lo<=hi){const mid=(lo+hi)>>1; if(Date.parse(candles[mid].candle_open_at)<=timestamp){found=mid;lo=mid+1;}else hi=mid-1;}
+  return found;
+}
+
+function btcRegimeAt(candles, instrument, timestamp) {
+  if(!candles?.length || !instrument) return "UNKNOWN";
+  const index=nearestCandleIndex(candles,timestamp);
+  if(index<350) return "UNKNOWN";
+  const f=featureSnapshot(instrument,candles,index);
+  if(!f) return "UNKNOWN";
+  const trend=String(f.trend_state||"UNKNOWN").toUpperCase();
+  const momentum=Number(f.momentum_pct);
+  const direction=Number.isFinite(momentum) ? (momentum>=0.5?"POS":momentum<=-0.5?"NEG":"FLAT") : "UNKNOWN";
+  return `${trend}:${direction}`;
+}
+
+function volatilityDistance(a,b) {
+  const x=Number(a),y=Number(b);
+  if(!Number.isFinite(x)||!Number.isFinite(y)) return Infinity;
+  return Math.abs(x-y)/Math.max(Math.abs(x),Math.abs(y),0.05);
+}
+
+function analyze(candles, instrument, detailRows = [], marketRows = [], btcCandles = [], btcInstrument = null) {
+  const output=[];
+  if(candles.length<350) return output;
+  for(const h of HORIZONS){
+    const events=[], candidates=[];
+    for(let i=250;i+h.bars<candles.length;i+=1){
+      const start=candles[i],end=candles[i+h.bars];
+      const entry=Number(start.close),future=Number(end.close);
+      if(!(entry>0)||!(future>0)) continue;
+      const ret=(future/entry-1)*100;
+      const raw=featureSnapshot(instrument,candles,i);
+      if(!raw) continue;
+      const sampleAt=Date.parse(start.candle_open_at);
+      const features=derivativeFeatures(raw,detailRows,marketRows,sampleAt);
+      features.btc_regime=btcRegimeAt(btcCandles,btcInstrument,sampleAt);
+      features.utc_4h_bucket=Math.floor(new Date(sampleAt).getUTCHours()/4);
+      const row={
+        instrument_key:instrument.instrument_key,provider:instrument.provider,
+        market_type:instrument.market_type,timeframe:TIMEFRAME,horizon_minutes:h.minutes,
+        window_start_at:start.candle_open_at,window_end_at:end.candle_open_at,
+        forward_return_pct:Number(ret.toFixed(6)),features,
+      };
+      if(ret>=h.threshold){
+        row.sample_type="EVENT";events.push({index:i,row});
+      } else if(Math.abs(ret)<=h.threshold*0.25){
+        row.sample_type="CONTROL";candidates.push({index:i,row});
       }
     }
-    const blocked = (i) => eventStarts.some(eventIndex => Math.abs(i - eventIndex) < h.bars);
-    const controlStep = h.bars;
-    for (let i = 250; i + h.bars < candles.length; i += controlStep) {
-      if (blocked(i)) continue;
-      const start = candles[i], end = candles[i + h.bars];
-      const entry = Number(start.close), future = Number(end.close);
-      if (!(entry > 0) || !(future > 0)) continue;
-      const ret = (future / entry - 1) * 100;
-      if (Math.abs(ret) > h.threshold * 0.25) continue;
-      const rawFeatures = featureSnapshot(instrument, candles, i);
-      const features = rawFeatures ? derivativeFeatures(rawFeatures, detailRows, marketRows, Date.parse(start.candle_open_at)) : null;
-      if (!features) continue;
-      output.push({
-        instrument_key: instrument.instrument_key, provider: instrument.provider,
-        market_type: instrument.market_type, timeframe: TIMEFRAME, horizon_minutes: h.minutes,
-        sample_type: "CONTROL", window_start_at: start.candle_open_at,
-        window_end_at: end.candle_open_at, forward_return_pct: Number(ret.toFixed(6)), features,
-      });
+    const used=new Set();
+    const maxVolDistance=0.35;
+    for(const event of events){
+      output.push(event.row);
+      const e=event.row.features;
+      const ranked=candidates.map(candidate=>{
+        const c=candidate.row.features;
+        const distance=volatilityDistance(e.atr_pct,c.atr_pct);
+        const sameRegime=e.btc_regime!=="UNKNOWN" && e.btc_regime===c.btc_regime;
+        const sameTime=e.utc_4h_bucket===c.utc_4h_bucket;
+        const separated=Math.abs(candidate.index-event.index)>=h.bars;
+        return {...candidate,distance,sameRegime,sameTime,separated};
+      }).filter(x=>!used.has(x.index)&&x.separated&&x.sameRegime&&x.sameTime&&x.distance<=maxVolDistance)
+        .sort((a,b)=>a.distance-b.distance);
+      for(const match of ranked.slice(0,3)){
+        used.add(match.index);
+        match.row.features.control_match={
+          event_window_start_at:event.row.window_start_at,
+          volatility_relative_distance:Number(match.distance.toFixed(4)),
+          btc_regime:match.row.features.btc_regime,
+          utc_4h_bucket:match.row.features.utc_4h_bucket,
+          method:"same_instrument_same_utc_4h_same_btc_regime_atr_within_35pct",
+        };
+        output.push(match.row);
+      }
     }
   }
   return output;
@@ -166,7 +199,9 @@ async function main() {
   const offset = eligible.length ? (weekIndex * MAX_INSTRUMENTS) % eligible.length : 0;
   const rotated = [...eligible.slice(offset), ...eligible.slice(0, offset)];
   const instruments = rotated.slice(0, MAX_INSTRUMENTS);
-  console.log(`PRE-MOVE EVENT STUDY | ${instruments.length}/${eligible.length} instruments | rotation offset ${offset} | history ${HISTORY_LIMIT} candles each`);
+  const btcInstrument = eligible.find(x => /BTC/i.test(x.instrument_key) && /BTC/i.test(x.symbol || x.base_asset || ""));
+  const btcCandles = btcInstrument ? await loadCandles(btcInstrument.instrument_key) : [];
+  console.log(`PRE-MOVE MATCHED EVENT STUDY | ${instruments.length}/${eligible.length} instruments | BTC regime ${btcCandles.length} candles | history ${HISTORY_LIMIT} candles each`);
   if (!instruments.length) throw new Error("No enabled Toobit futures instruments with 5m candles.");
   let cursor = 0, saved = 0, failures = 0, events = 0, controls = 0;
   async function worker() {
@@ -178,7 +213,7 @@ async function main() {
           loadDerivativeRows("market_derivatives_detail_snapshots", instrument.instrument_key, "observed_at,open_interest,long_short_ratio,long_account,short_account"),
           loadDerivativeRows("market_derivatives_snapshots", instrument.instrument_key, "observed_at,open_interest,long_short_ratio,long_account,short_account,funding_rate"),
         ]);
-        const rows = analyze(candles, instrument, detailRows, marketRows);
+        const rows = analyze(candles, instrument, detailRows, marketRows, btcCandles, btcInstrument);
         await save(rows);
         saved += rows.length;
         events += rows.filter(x => x.sample_type === "EVENT").length;
