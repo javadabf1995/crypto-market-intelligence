@@ -145,8 +145,8 @@ function analyze(candles, instrument, detailRows = [], marketRows = [], btcCandl
       const raw=featureSnapshot(instrument,candles,i);
       if(!raw) continue;
       const sampleAt=Date.parse(start.candle_close_at || start.candle_open_at);
-      features.feature_as_of=new Date(sampleAt).toISOString();
       const features=derivativeFeatures(raw,detailRows,marketRows,sampleAt);
+      features.feature_as_of=new Date(sampleAt).toISOString();
       features.btc_regime=btcRegimeAt(btcCandles,btcInstrument,sampleAt);
       features.utc_4h_bucket=Math.floor(new Date(sampleAt).getUTCHours()/4);
       const row={
