@@ -14,6 +14,7 @@ with base as (
   coalesce((features->'derivatives'->>'detail_fresh_30m')::boolean,false) detail_fresh,
   coalesce((features->'derivatives'->>'market_fresh_30m')::boolean,false) market_fresh
  from public.market_move_event_studies
+ where sample_type='EVENT' or features ? 'control_match'
 ), factors as (
  select horizon_minutes,sample_type,forward_return_pct,'روند EMA' factor,coalesce(trend_state,'UNKNOWN') factor_value from base
  union all select horizon_minutes,sample_type,forward_return_pct,'هم‌جهتی تایم‌فریم',coalesce(mtf_alignment,'UNKNOWN') from base
