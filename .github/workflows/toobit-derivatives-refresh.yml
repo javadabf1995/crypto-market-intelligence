@@ -1,5 +1,10 @@
 name: Toobit Derivatives Refresh
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/toobit-derivatives-refresh.yml'
+      - 'src/market/derivatives-collect.js'
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
