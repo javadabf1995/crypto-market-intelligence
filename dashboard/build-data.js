@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { writeFile } from "node:fs/promises";
+import { writeFile, unlink } from "node:fs/promises";
 const url=process.env.SUPABASE_URL, key=process.env.SUPABASE_SECRET_KEY;
 if(!url||!key) throw new Error("Missing Supabase credentials for dashboard build");
 const db=createClient(url,key,{auth:{persistSession:false}});
@@ -42,5 +42,9 @@ for(const e of eventRows.filter(x=>x.sample_type==="EVENT")){
 const eventMoves=[...moveMap.values()].sort((a,b)=>Number(b.forward_return_pct)-Number(a.forward_return_pct)).slice(0,90);
 const data={generated_at:new Date().toISOString(),metrics:{instruments,candles},latestScan,health,paper:performance,signals:latestSignals,reasonPerformance:reasonRows,eventFactorComparison:eventFactorRows,eventMoves,preMoveCandidates:preMoveRows,runs:[]};
 if(process.env.GITHUB_TOKEN){const res=await fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/actions/runs?per_page=8",{headers:{Authorization:"Bearer "+process.env.GITHUB_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}});if(res.ok){const j=await res.json();data.runs=(j.workflow_runs||[]).map(x=>({name:x.name,status:x.status,conclusion:x.conclusion,created_at:x.created_at,url:x.html_url}));}}
-await writeFile(new URL("./data.json",import.meta.url),JSON.stringify(data,null,2));
-console.log("Dashboard data generated",JSON.stringify({metrics:data.metrics,latestScan,health,paper:data.paper,signals:latestSignals.length}));
+const serialized=JSON.stringify(data);
+await writeFile(new URL("./data.json",import.meta.url),serialized);
+const {error:storageError}=await db.storage.from("amis-dashboard").upload("data.json",serialized,{contentType:"application/json",cacheControl:"60",upsert:true});
+if(storageError) throw new Error("Private dashboard upload failed: "+describeError(storageError));
+await unlink(new URL("./data.json",import.meta.url));
+console.log("Private dashboard data uploaded",JSON.stringify({bytes:Buffer.byteLength(serialized),metrics:data.metrics,latestScan,health,paper:data.paper,signals:latestSignals.length}));
