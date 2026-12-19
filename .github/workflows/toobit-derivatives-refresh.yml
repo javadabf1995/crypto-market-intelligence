@@ -1,0 +1,31 @@
+name: Toobit Derivatives Refresh
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: toobit-futures-market-data
+  cancel-in-progress: false
+jobs:
+  derivatives:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      TOOBIT_DERIVATIVES_ROTATION_SIZE: "250"
+      TOOBIT_DERIVATIVES_CONCURRENCY: "3"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Validate required secrets
+        run: |
+          test -n "$SUPABASE_URL" || { echo "Missing SUPABASE_URL repository secret"; exit 1; }
+          test -n "$SUPABASE_SECRET_KEY" || { echo "Missing SUPABASE_SECRET_KEY repository secret"; exit 1; }
+      - name: Install dependencies
+        run: npm ci
+      - name: Refresh Toobit funding, mark price, open interest and long-short ratio
+        run: node src/market/derivatives-collect.js
