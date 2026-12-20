@@ -11,3 +11,13 @@ test("dedupe prefers closed version",()=>{const c=candles()[0],v=deduplicateCand
 test("series inspection detects gaps",()=>{const c=candles({count:3}),v=[c[0],{...c[2],candle_open_at:new Date(Date.parse(c[2].candle_open_at)+300000).toISOString()}];assert.equal(inspectCandleSeries(v,"5m").gapCount,1);});
 test("crypto impulse breakout creates confirmed signal",()=>{const c=candles({trend:"up"}),r=evaluateCandles({instrument_key:"TEST:ABC",asset_class:"crypto",provider:"toobit",timeframe:"5m"},c,{now:Date.parse(c.at(-1).candle_close_at)+1000});assert.equal(r.eligible,true);assert.equal(r.result.signal_stage,"CONFIRMED");assert.equal(r.result.is_signal,true);});
 test("FX volume may be null",()=>{const c=candles({trend:"up",tf:"15min"}).map(x=>({...x,volume:null})),r=evaluateCandles({instrument_key:"FX:EURUSD",asset_class:"forex",provider:"twelvedata",timeframe:"15min"},c,{now:Date.parse(c.at(-1).candle_close_at)+1000});assert.equal(r.eligible,true);assert.equal(r.result.volume_ratio,null);});
+test("fresh derivatives influence score but stale derivatives do not",()=>{
+ const c=candles({trend:"up"}),instrument={instrument_key:"TEST:ABC",asset_class:"crypto",provider:"toobit",timeframe:"5m"},now=Date.parse(c.at(-1).candle_close_at)+1000;
+ const base=evaluateCandles(instrument,c,{now});
+ const fresh={detail_fresh_30m:true,market_fresh_30m:true,detail_observed_at:new Date(now-2*60000).toISOString(),market_observed_at:new Date(now-2*60000).toISOString(),open_interest_change_pct:2,oi_change_interval_minutes:60,long_short_ratio:1.3,long_account:.56,funding_rate:.0001};
+ const enriched=evaluateCandles(instrument,c,{now,derivatives:fresh});
+ const stale=evaluateCandles(instrument,c,{now,derivatives:{...fresh,detail_fresh_30m:false}});
+ assert.ok(enriched.result.score>base.result.score);
+ assert.equal(stale.result.score,base.result.score);
+ assert.ok(enriched.result.reasons.some(x=>x.reason==="OPEN_INTEREST_EXPANSION_FRESH_15_90M"));
+});
