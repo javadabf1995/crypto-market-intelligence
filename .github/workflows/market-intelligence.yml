@@ -83,6 +83,7 @@ jobs:
       - name: Monitor active DEX signals
         run: npm run signal:monitor:once
 
+  # Dedicated Toobit futures scan; push trigger is reserved for explicit [run-toobit] commits.
   toobit-futures:
     needs: test
     concurrency:
