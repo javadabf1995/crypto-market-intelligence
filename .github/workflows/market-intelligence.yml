@@ -38,7 +38,7 @@ jobs:
 
   dex-scanner:
     needs: test
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-toobit]')) || (github.event_name == 'schedule' && (github.event.schedule == '*/5 * * * *' || github.event.schedule == '10 0 * * *'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && (github.event.schedule == '*/5 * * * *' || github.event.schedule == '10 0 * * *'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -74,9 +74,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
       - name: Validate required secrets
         run: |
           test -n "$SUPABASE_URL" || { echo "Missing SUPABASE_URL repository secret"; exit 1; }
@@ -91,7 +88,7 @@ jobs:
     concurrency:
       group: toobit-futures-market-data
       cancel-in-progress: false
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && (github.event.schedule == '*/5 * * * *' || github.event.schedule == '10 0 * * *'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-toobit]')) || (github.event_name == 'schedule' && (github.event.schedule == '*/5 * * * *' || github.event.schedule == '10 0 * * *'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
