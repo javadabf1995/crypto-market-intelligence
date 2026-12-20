@@ -46,7 +46,7 @@ export function evaluateCandles(instrument,input,{higherTimeframes={},derivative
  const marketAge=derivatives?.market_observed_at?Math.max(0,(now-Date.parse(derivatives.market_observed_at))/60000):null;
  const fundingFresh=derivatives?.market_fresh_30m===true&&marketAge!==null&&marketAge<=30;
 
- const preMove=momentum>=p.minMovePct*.35&&bullishTrend&&(volumeRatio==null||volumeRatio>=1.15)&&!failedBreak;
+ const preMove=momentum>=p.minMovePct*.35&&bullishTrend&&(volumeRatio==null||volumeRatio>=1.15)&&!closeBreak&&!failedBreak;
  const earlyMove=momentum>=p.minMovePct&&bullishTrend&&volumeConfirmed&&(volumeExpansion||!p.requireVolume);
  const confirmed=closeBreak&&bullishCandle&&volumeConfirmed&&(bullishStructure||bullishTrend),fakeout=failedBreak||weakBreak;
  let score=0;const reasons=[],add=(points,reason)=>{score+=points;reasons.push({points,reason});};
@@ -62,8 +62,8 @@ export function evaluateCandles(instrument,input,{higherTimeframes={},derivative
 
  if(fakeout){score-=28;reasons.push({points:-28,reason:failedBreak?"FAILED_BREAKOUT_REJECTION":"WEAK_BREAKOUT_UPPER_WICK"});}if(bearishTrend){score-=12;reasons.push({points:-12,reason:"BEARISH_EMA_TREND"});}if(mtfAlignment==="BEARISH"){score-=8;reasons.push({points:-8,reason:"HIGHER_TIMEFRAME_BEARISH_ALIGNMENT"});}
  score=Math.max(0,Math.min(100,Math.round(score)));
- const signalStage=fakeout?"FAKEOUT":confirmed?"CONFIRMED":earlyMove?"EARLY_MOVE":preMove?"PRE_MOVE":"NONE";
- const isSignal=signalStage==="PRE_MOVE" ? score>=p.preMoveScore : score>=p.minScore&&(signalStage==="CONFIRMED"||(signalStage==="EARLY_MOVE"&&score>=p.minScore+5));
+ const signalStage=fakeout?"FAKEOUT":preMove?"PRE_MOVE":earlyMove?"EARLY_MOVE":confirmed?"CONFIRMED":"NONE";
+ const isSignal=signalStage==="PRE_MOVE"&&score>=p.preMoveScore;
  return{eligible:true,result:{instrument_key:instrument.instrument_key,asset_class:instrument.asset_class,provider:instrument.provider,timeframe:instrument.timeframe,observed_at:cur.candle_close_at||cur.candle_open_at,current_price:cur.close,previous_price:prev.close,momentum_pct:momentum,volume_ratio:volumeRatio,realized_volatility_pct:volatility,range_position:rangePosition,score,is_signal:isSignal,reasons,candle_open_at:cur.candle_open_at,signal_stage:signalStage,signal_quality:score>=82?"HIGH":score>=68?"MEDIUM":"LOW",trend_state:bearishTrend?"BEARISH":bullishTrend?"BULLISH":"MIXED",rsi14,atr_pct:atrPct,ema20:e20,ema50:e50,ema200:e200,macd_histogram:macdHistogram,volume_zscore:volumeZscore,breakout_level:rangeHigh,structure_state:structure.state,divergence,mtf_alignment:mtfAlignment,invalidation_price:atr14?cur.close-1.5*atr14:null,target_price:atr14?cur.close+2*atr14:null,features:{momentum20_pct:momentum20,atr14,structure,candle_shape:shape,volume_ratio:volumeRatio,volume_zscore:volumeZscore,higher_timeframes:mtf,derivatives:{status:derivativeFresh?"FRESH":derivatives?"STALE_OR_INCOMPLETE":"UNAVAILABLE",detail_age_minutes:derivativeAge,market_age_minutes:marketAge,open_interest_change_1h_pct:oiChangeValid?oiChange:null,oi_change_interval_minutes:oiChangeValid?oiInterval:null,long_short_ratio:derivativeFresh&&Number.isFinite(longShort)?longShort:null,funding_rate:fundingFresh&&Number.isFinite(funding)?funding:null},failed_breakout:failedBreak,weak_breakout:weakBreak,pre_move:preMove,early_move:earlyMove,confirmed_breakout:confirmed}}};
 }
 export const signalProfiles=PROFILES;
