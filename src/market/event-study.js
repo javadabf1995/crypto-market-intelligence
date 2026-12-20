@@ -57,38 +57,42 @@ function derivativeFeatures(features, detailRows, marketRows, sampleAt) {
   const detail = latestAt(detailRows, sampleAt);
   const priorDetail = latestAt(detailRows, sampleAt - 60 * 60 * 1000);
   const market = latestAt(marketRows, sampleAt);
-  const priorMarket = latestAt(marketRows, sampleAt - 60 * 60 * 1000);
   const ageMinutes = row => row ? Math.max(0, (sampleAt - Date.parse(row.observed_at)) / 60000) : null;
-  const detailPairValid = detail?.open_interest != null && priorDetail?.open_interest != null &&
-    ageMinutes(priorDetail) <= 90;
-  const marketPairValid = market?.open_interest != null && priorMarket?.open_interest != null &&
-    ageMinutes(priorMarket) <= 90;
-  const oiSource = detailPairValid ? "detail" : marketPairValid ? "market" : "latest";
-  const oi = detail?.open_interest ?? market?.open_interest ?? null;
-  const priorOi = detailPairValid ? priorDetail.open_interest : marketPairValid ? priorMarket.open_interest : null;
   const detailAge = ageMinutes(detail), marketAge = ageMinutes(market);
+  const oiInterval = detail && priorDetail
+    ? (Date.parse(detail.observed_at) - Date.parse(priorDetail.observed_at)) / 60000 : null;
+  const oiPairValid = detail?.open_interest != null && priorDetail?.open_interest != null &&
+    Number(priorDetail.open_interest) > 0 && detailAge != null && detailAge <= 30 &&
+    Number.isFinite(oiInterval) && oiInterval >= 15 && oiInterval <= 90;
+  const oiChange = oiPairValid
+    ? Number(((Number(detail.open_interest) / Number(priorDetail.open_interest) - 1) * 100).toFixed(6)) : null;
+  const detailFresh = detailAge != null && detailAge <= 30;
+  const marketFresh = marketAge != null && marketAge <= 30;
   return { ...features, derivatives: {
-    open_interest: oi == null ? null : Number(oi),
-    open_interest_change_1h_pct: oi != null && priorOi != null && Number(priorOi) !== 0
-      ? Number(((Number(oi) / Number(priorOi) - 1) * 100).toFixed(6)) : null,
-    open_interest_change_source: priorOi == null ? null : oiSource,
-    long_short_ratio: detail?.long_short_ratio == null ? (market?.long_short_ratio == null ? null : Number(market.long_short_ratio)) : Number(detail.long_short_ratio),
-    long_account: detail?.long_account == null ? (market?.long_account == null ? null : Number(market.long_account)) : Number(detail.long_account),
-    short_account: detail?.short_account == null ? (market?.short_account == null ? null : Number(market.short_account)) : Number(detail.short_account),
-    funding_rate: market?.funding_rate == null ? null : Number(market.funding_rate),
-    detail_observed_at: detail?.observed_at ?? null, market_observed_at: market?.observed_at ?? null,
-    detail_age_minutes: detailAge, market_age_minutes: marketAge,
-    detail_fresh_30m: detailAge != null && detailAge <= 30,
-    market_fresh_30m: marketAge != null && marketAge <= 30,
+    open_interest: detail?.open_interest == null ? null : Number(detail.open_interest),
+    open_interest_change_1h_pct: oiChange,
+    open_interest_change_pct: oiChange,
+    oi_change_interval_minutes: oiChange == null ? null : Number(oiInterval.toFixed(3)),
+    open_interest_change_source: oiChange == null ? null : "detail",
+    long_short_ratio: detailFresh && detail?.long_short_ratio != null ? Number(detail.long_short_ratio) : null,
+    long_account: detailFresh && detail?.long_account != null ? Number(detail.long_account) : null,
+    short_account: detailFresh && detail?.short_account != null ? Number(detail.short_account) : null,
+    funding_rate: marketFresh && market?.funding_rate != null ? Number(market.funding_rate) : null,
+    detail_observed_at: detail?.observed_at ?? null,
+    market_observed_at: market?.observed_at ?? null,
+    detail_age_minutes: detailAge,
+    market_age_minutes: marketAge,
+    detail_fresh_30m: detailFresh,
+    market_fresh_30m: marketFresh,
   }};
 }
-
-function featureSnapshot(instrument, candles, index, higherTimeframes = {}) {
+function featureSnapshot(instrument, candles, index, higherTimeframes = {}, derivatives = null) {
   const candle = candles[index];
   const start = Math.max(0, index - 499);
   const evaluated = evaluateCandles(instrument, candles.slice(start, index + 1), {
     now: Date.parse(candle.candle_close_at || candle.candle_open_at),
     higherTimeframes,
+    derivatives,
   });
   if (!evaluated.eligible) return null;
   const r = evaluated.result;
@@ -147,10 +151,11 @@ function analyze(candles, instrument, detailRows = [], marketRows = [], btcCandl
       const ret=(future/entry-1)*100;
       const observedAt = start.candle_close_at || start.candle_open_at;
       const higherTimeframes = higherTimeframesAt(higherSeries, observedAt);
-      const raw=featureSnapshot(instrument,candles,i,higherTimeframes);
-      if(!raw) continue;
       const sampleAt=Date.parse(start.candle_close_at || start.candle_open_at);
-      const features=derivativeFeatures(raw,detailRows,marketRows,sampleAt);
+      const derivativeSnapshot=derivativeFeatures({},detailRows,marketRows,sampleAt);
+      const raw=featureSnapshot(instrument,candles,i,higherTimeframes,derivativeSnapshot.derivatives);
+      if(!raw) continue;
+      const features={...raw,derivatives:derivativeSnapshot.derivatives};
       features.feature_as_of=new Date(sampleAt).toISOString();
       features.btc_regime=btcRegimeAt(btcCandles,btcInstrument,sampleAt);
       features.utc_4h_bucket=Math.floor(new Date(sampleAt).getUTCHours()/4);
