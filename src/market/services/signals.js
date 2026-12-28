@@ -46,7 +46,7 @@ export function evaluateCandles(instrument,input,{higherTimeframes={},derivative
  const marketAge=derivatives?.market_observed_at?Math.max(0,(now-Date.parse(derivatives.market_observed_at))/60000):null;
  const fundingFresh=derivatives?.market_fresh_30m===true&&marketAge!==null&&marketAge<=30;
 
- const preMove=momentum>=p.minMovePct*.35&&bullishTrend&&(volumeRatio==null||volumeRatio>=1.15)&&!closeBreak&&!failedBreak;
+ const preMove=momentum>=p.minMovePct*.35&&bullishTrend&&(!p.requireVolume||(volumeRatio!=null&&volumeRatio>=1.15))&&!closeBreak&&!failedBreak;
  const earlyMove=momentum>=p.minMovePct&&bullishTrend&&volumeConfirmed&&(volumeExpansion||!p.requireVolume);
  const confirmed=closeBreak&&bullishCandle&&volumeConfirmed&&(bullishStructure||bullishTrend),fakeout=failedBreak||weakBreak;
  let score=0;const reasons=[],add=(points,reason)=>{score+=points;reasons.push({points,reason});};
