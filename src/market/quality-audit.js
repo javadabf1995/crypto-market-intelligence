@@ -63,6 +63,8 @@ async function main() {
   let issueCount = 0;
   const gapEvents = new Map();
   const pendingGapIssues = [];
+  const healthRows = [];
+  const instrumentGapMap = new Map();
   try {
     let nextInstrument = 0;
     const workers = Array.from({ length: Math.min(CONCURRENCY, instruments.length) }, async () => {
@@ -98,6 +100,7 @@ async function main() {
       const status = !candles.length ? "NO_DATA"
         : ageMinutes > staleAfter ? "STALE"
         : gapCount > 0 ? "GAPS" : "HEALTHY";
+      instrumentGapMap.set(instrument.instrument_key, instrumentGapTimestamps);
       const health = {
         instrument_key: instrument.instrument_key, asset_class: instrument.asset_class,
         provider: instrument.provider, timeframe: instrument.timeframe,
@@ -106,9 +109,7 @@ async function main() {
         quality_status: status, checked_at: new Date().toISOString(),
         details: { audit_run_id: runId, lookback_days: LOOKBACK_DAYS, scoped: true }
       };
-      const { error: healthError } = await supabase.from("market_instrument_health")
-        .upsert(health, { onConflict: "instrument_key" });
-      if (healthError) throw new Error(healthError.message);
+      healthRows.push(health);
 
       const issues = [];
       if (!candles.length) issues.push({ check_code: "NO_CLOSED_CANDLES", severity: "critical",
@@ -139,6 +140,18 @@ async function main() {
       .filter(([, affected]) => affected.size >= systemicThreshold)
       .map(([gapAt]) => gapAt);
     const systemicGapSet = new Set(systemicGapKeys);
+    for (const health of healthRows) {
+      if (health.quality_status === "GAPS") {
+        const timestamps = instrumentGapMap.get(health.instrument_key) || [];
+        health.quality_status = timestamps.length && timestamps.every((timestamp) => systemicGapSet.has(timestamp))
+          ? "SYSTEMIC_GAPS" : "GAPS";
+      }
+    }
+    for (let offset = 0; offset < healthRows.length; offset += 100) {
+      const { error: healthError } = await supabase.from("market_instrument_health")
+        .upsert(healthRows.slice(offset, offset + 100), { onConflict: "instrument_key" });
+      if (healthError) throw new Error(healthError.message);
+    }
     const gapIssueRows = pendingGapIssues.map((issue) => ({
       ...issue,
       check_code: (issue.details.gap_timestamps || []).some((timestamp) => systemicGapSet.has(timestamp))
