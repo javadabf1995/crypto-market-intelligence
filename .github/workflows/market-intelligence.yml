@@ -44,6 +44,7 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      SUPABASE_REQUEST_TIMEOUT_MS: "60000"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -71,6 +72,7 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      SUPABASE_REQUEST_TIMEOUT_MS: "60000"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -95,15 +97,16 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      SUPABASE_REQUEST_TIMEOUT_MS: "60000"
       MARKET_MARKET_TYPES: "futures"
       MARKET_RETRY_FAILED_ONLY: "false"
-      MARKET_CONCURRENCY: "10"
+      MARKET_CONCURRENCY: "6"
       MARKET_REQUEST_DELAY_MS: "100"
       MARKET_CANDLE_LOOKBACK: "500"
       MARKET_INCREMENTAL_LIMIT: "100"
       MARKET_SCAN_HISTORY: "500"
       MARKET_QUALITY_LOOKBACK_DAYS: "7"
-      MARKET_QUALITY_CONCURRENCY: "10"
+      MARKET_QUALITY_CONCURRENCY: "6"
       TOOBIT_DERIVATIVES_ROTATION_SIZE: "250"
       TOOBIT_DERIVATIVES_CONCURRENCY: "3"
     steps:
@@ -137,6 +140,7 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      SUPABASE_REQUEST_TIMEOUT_MS: "60000"
       TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
       ENABLE_TWELVEDATA_MARKETS: ${{ vars.ENABLE_TWELVEDATA_MARKETS || 'false' }}
       MARKET_INSTRUMENT_KEYS: ${{ inputs.instrument_keys || 'TOOBIT:BTCUSDT,TOOBIT:ETHUSDT' }}
