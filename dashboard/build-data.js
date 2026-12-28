@@ -47,7 +47,13 @@ const data={generated_at:new Date().toISOString(),metrics:{instruments,candles},
 if(process.env.GITHUB_TOKEN){const res=await fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/actions/runs?per_page=8",{headers:{Authorization:"Bearer "+process.env.GITHUB_TOKEN,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}});if(res.ok){const j=await res.json();data.runs=(j.workflow_runs||[]).map(x=>({name:x.name,status:x.status,conclusion:x.conclusion,created_at:x.created_at,url:x.html_url}));}}
 const serialized=JSON.stringify(data);
 await writeFile(new URL("./data.json",import.meta.url),serialized);
-const {error:storageError}=await db.storage.from("amis-dashboard").upload("data.json",serialized,{contentType:"application/json",cacheControl:"60",upsert:true});
-if(storageError) throw new Error("Private dashboard upload failed: "+describeError(storageError));
+let storageError=null;
+for(let attempt=0;attempt<4;attempt++){
+ const result=await db.storage.from("amis-dashboard").upload("data.json",serialized,{contentType:"application/json",cacheControl:"60",upsert:true});
+ storageError=result.error;
+ if(!storageError)break;
+ if(attempt<3){const delay=1000*2**attempt;console.warn("Private dashboard storage is temporarily unavailable; retry",attempt+1,"in",delay,"ms:",describeError(storageError));await wait(delay);}
+}
+if(storageError) throw new Error("Private dashboard upload failed after retries: "+describeError(storageError));
 await unlink(new URL("./data.json",import.meta.url));
 console.log("Private dashboard data uploaded",JSON.stringify({bytes:Buffer.byteLength(serialized),metrics:data.metrics,latestScan,health,paper:data.paper,signals:latestSignals.length}));
