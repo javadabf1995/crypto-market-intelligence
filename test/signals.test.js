@@ -21,3 +21,5 @@ test("fresh derivatives influence score but stale derivatives do not",()=>{
  assert.equal(stale.result.score,base.result.score);
  assert.ok(enriched.result.reasons.some(x=>x.reason==="OPEN_INTEREST_EXPANSION_FRESH_15_90M"));
 });
+
+test("crypto pre-move signal is blocked when volume data is missing",()=>{const c=candles({trend:"up"}).map(x=>({...x,volume:null})),r=evaluateCandles({instrument_key:"TEST:ABC",asset_class:"crypto",provider:"toobit",timeframe:"5m"},c,{now:Date.parse(c.at(-1).candle_close_at)+1000});assert.equal(r.eligible,true);assert.equal(r.result.volume_ratio,null);assert.notEqual(r.result.signal_stage,"PRE_MOVE");assert.equal(r.result.is_signal,false);});
